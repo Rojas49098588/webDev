@@ -1,3 +1,11 @@
 node_modules
 dist
 .vite
+
+# Secrets: database password and encryption key
+.env
+server/.env
+
+# Test data stays out of the repo
+*.xlsx
+server/import-report.txt

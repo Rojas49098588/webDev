@@ -3,6 +3,13 @@ import { Link } from 'react-router-dom'
 import { useApp } from '../context/AppContext.jsx'
 import './Attendance.css'
 
+// Times are already the center's local time ("2026-12-06T08:15:00").
+export function formatTime(dateTime) {
+  const [hours, minutes] = dateTime.slice(11, 16).split(':').map(Number)
+  const suffix = hours < 12 ? 'AM' : 'PM'
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${suffix}`
+}
+
 export default function Attendance() {
   const {
   children,
@@ -11,13 +18,16 @@ export default function Attendance() {
   getAttendanceForDate,
 } = useApp()
 
+  // Local date (toISOString would give tomorrow's date in the evening).
   const [selectedDate, setSelectedDate] = useState(
-    new Date().toISOString().slice(0, 10)
+    new Date().toLocaleDateString('en-CA')
   )
 
   const [selectedChildId, setSelectedChildId] = useState('')
   const [attendanceType, setAttendanceType] = useState('drop-off')
   const [selectedCaretakerId, setSelectedCaretakerId] = useState('')
+  const [medicationsReceived, setMedicationsReceived] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -26,26 +36,22 @@ export default function Attendance() {
   (child) => child.id === selectedChildId
 )
 
-const authorizedCaretakers = selectedChild
-  ? [
-      selectedChild.primaryCaretakerId,
-      ...(selectedChild.otherCaretakerIds ?? []),
-    ]
-      .map((caretakerId) =>
-        users.find((user) => user.id === caretakerId)
-      )
-      .filter(
-        (caretaker) =>
-          caretaker &&
-          caretaker.role === 'caretaker' &&
-          caretaker.active
-      )
-      .concat(selectedChild.authorizedCaretakers ?? [])
-  : []
+  // The primary caretaker (an account) plus the child's authorized
+  // caretakers. The server checks the choice again when recording.
+  const primaryCaretaker = selectedChild
+    ? users.find((user) => user.id === selectedChild.primaryCaretakerId)
+    : null
+  const authorizedCaretakers = selectedChild
+    ? [
+        ...(primaryCaretaker ? [primaryCaretaker] : []),
+        ...(selectedChild.authorizedCaretakers ?? []),
+      ]
+    : []
+  const childHasMedications = Boolean(selectedChild?.medications?.length)
 
   const dailyAttendance = getAttendanceForDate(selectedDate)
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
 
     setError('')
@@ -61,11 +67,14 @@ const authorizedCaretakers = selectedChild
       return
     }
 
-    const result = recordAttendance(
+    setBusy(true)
+    const result = await recordAttendance(
       selectedChildId,
       attendanceType,
-      selectedCaretakerId
+      selectedCaretakerId,
+      attendanceType === 'drop-off' && childHasMedications ? medicationsReceived : null
     )
+    setBusy(false)
 
     if (!result.ok) {
       setError(result.error)
@@ -79,6 +88,7 @@ const authorizedCaretakers = selectedChild
     )
 
     setSelectedCaretakerId('')
+    setMedicationsReceived(false)
 
     // Keep the selected child and attendance type so staff can
     // quickly record another attendance event if needed.
@@ -125,7 +135,10 @@ const authorizedCaretakers = selectedChild
             <select
               id="attendance-child"
               value={selectedChildId}
-              onChange={(event) => setSelectedChildId(event.target.value)}
+              onChange={(event) => {
+                setSelectedChildId(event.target.value)
+                setSelectedCaretakerId('')
+              }}
             >
               <option value="">Select a child</option>
 
@@ -180,7 +193,18 @@ const authorizedCaretakers = selectedChild
             </select>
           </div>
 
-          <button type="submit" className="attendance-submit">
+          {attendanceType === 'drop-off' && childHasMedications && (
+            <label className="attendance-checkbox">
+              <input
+                type="checkbox"
+                checked={medicationsReceived}
+                onChange={(event) => setMedicationsReceived(event.target.checked)}
+              />
+              Medications received at drop-off
+            </label>
+          )}
+
+          <button type="submit" className="attendance-submit" disabled={busy}>
             Record {attendanceType === 'drop-off' ? 'Drop-Off' : 'Pickup'}
           </button>
         </form>
@@ -238,12 +262,7 @@ const authorizedCaretakers = selectedChild
                       {record.caretakerLastName}
                     </td>
 
-                    <td>
-                      {new Date(record.dateTime).toLocaleTimeString([], {
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })}
-                    </td>
+                    <td>{formatTime(record.dateTime)}</td>
                   </tr>
                 ))}
               </tbody>

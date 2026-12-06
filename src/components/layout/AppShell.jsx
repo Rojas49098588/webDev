@@ -37,7 +37,7 @@ export default function AppShell({ children }) {
   const displayFirstName = currentAccount.firstName || currentAccount.username
   const displayLastName = currentAccount.lastName || ''
 
-  function handleLogout() {
+  async function handleLogout() {
     const confirmed = window.confirm(
       'Are you sure you want to log out?'
     )
@@ -46,7 +46,7 @@ export default function AppShell({ children }) {
       return
     }
 
-    logout()
+    await logout()
     navigate('/login')
   }
 

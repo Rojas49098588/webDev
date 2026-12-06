@@ -33,29 +33,27 @@ export function validateDateOfBirth(dateString) {
   return null
 }
 
-// Card checks use Braintree's card-validator: Luhn checksum, brand detection
-// (each brand's real number length is accepted, e.g. 15 digits for Amex),
-// and a CVV length that matches the brand.
+// The center accepts 16-digit cards with a 3-digit CVV (the server applies
+// the same rule). card-validator supplies the expiry check and the brand
+// name shown next to the card number.
+const CARD_DIGITS = 16
+const CVV_DIGITS = 3
+
 export function getCardBrand(cardNumber) {
   const { card } = cardValidator.number(cardNumber || '')
   return card
     ? {
         name: card.niceType,
         codeName: card.code.name,
-        codeSize: card.code.size,
-        gaps: card.gaps,
-        maxLength: Math.max(...card.lengths),
+        codeSize: CVV_DIGITS,
       }
     : null
 }
 
-// Groups digits the way the brand prints them (4-4-4-4, Amex 4-6-5) and
-// caps the length at the brand's longest valid number (19 if unknown).
+// Groups the digits 4-4-4-4 and stops at 16.
 export function formatCardNumber(value) {
-  const brand = getCardBrand(value)
-  const digits = (value || '').replace(/\D/g, '').slice(0, brand?.maxLength ?? 19)
-  const gaps = brand?.gaps ?? [4, 8, 12, 16]
-  return digits.replace(/\d/g, (digit, index) => (gaps.includes(index) ? ` ${digit}` : digit))
+  const digits = (value || '').replace(/\D/g, '').slice(0, CARD_DIGITS)
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ')
 }
 
 export function validateCardNumber(cardNumber) {
@@ -67,17 +65,11 @@ export function validateCardNumber(cardNumber) {
     return 'Card number can only contain digits.'
   }
 
-  const result = cardValidator.number(digits)
-  if (!result.card) {
-    return 'Card number is not from a recognized card brand.'
+  if (digits.length !== CARD_DIGITS) {
+    return `Card number must be ${CARD_DIGITS} digits.`
   }
-  if (!result.isValid) {
-    const { lengths, niceType } = result.card
-    if (!lengths.includes(digits.length)) {
-      const allowed = lengths.length > 1 ? `${lengths.slice(0, -1).join(', ')} or ${lengths.at(-1)}` : lengths[0]
-      return `${niceType} card numbers are ${allowed} digits.`
-    }
-    return `This ${niceType} card number is not valid. Check it for typos.`
+  if (!luhn(digits)) {
+    return 'This card number is not valid. Check it for typos.'
   }
   return null
 }
@@ -95,12 +87,22 @@ export function validateExpiration(expiration) {
   return null
 }
 
-export function validateCVV(cvv, cardNumber) {
-  const brand = getCardBrand(cardNumber)
-  const size = brand?.codeSize ?? 3
-  const label = brand?.codeName ?? 'CVV'
-  if (!cardValidator.cvv((cvv || '').trim(), size).isValid) {
-    return `Enter the ${size}-digit ${label}${brand ? ` for ${brand.name}` : ''}.`
+function luhn(digits) {
+  let sum = 0
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i])
+    if (i % 2 === 1) {
+      d *= 2
+      if (d > 9) d -= 9
+    }
+    sum += d
+  }
+  return sum % 10 === 0
+}
+
+export function validateCVV(cvv) {
+  if (!new RegExp(`^\\d{${CVV_DIGITS}}$`).test((cvv || '').trim())) {
+    return `Enter the ${CVV_DIGITS}-digit security code.`
   }
   return null
 }

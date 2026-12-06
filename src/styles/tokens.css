@@ -88,3 +88,9 @@ a {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+.page-loading {
+  padding: 48px;
+  text-align: center;
+  color: var(--ink-soft);
+}

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import Button from '../ui/Button.jsx'
 
-export default function SignInStep({ username, setUsername, password, setPassword, error, onSubmit }) {
+export default function SignInStep({ username, setUsername, password, setPassword, error, busy, onSubmit }) {
   return (
     <form className="auth-form" onSubmit={onSubmit} noValidate>
       <h2>Sign In</h2>
@@ -11,6 +11,7 @@ export default function SignInStep({ username, setUsername, password, setPasswor
       <input
         id="username"
         type="text"
+        autoComplete="username"
         value={username}
         onChange={(e) => setUsername(e.target.value)}
         aria-invalid={Boolean(error)}
@@ -20,6 +21,7 @@ export default function SignInStep({ username, setUsername, password, setPasswor
       <input
         id="password"
         type="password"
+        autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         aria-invalid={Boolean(error)}
@@ -31,7 +33,9 @@ export default function SignInStep({ username, setUsername, password, setPasswor
         </p>
       )}
 
-      <Button type="submit">Sign in</Button>
+      <Button type="submit" disabled={busy}>
+        {busy ? 'Checking…' : 'Sign in'}
+      </Button>
 
       <Link to="/request-account" className="auth-link">
         New here? Request an account

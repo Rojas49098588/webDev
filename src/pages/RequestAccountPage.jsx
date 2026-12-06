@@ -25,11 +25,11 @@ export default function RequestAccountPage() {
     setForm((current) => ({ ...current, [field]: value }))
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
     setError('')
 
-    const result = submitAccountRequest(form)
+    const result = await submitAccountRequest(form)
     if (!result.ok) {
       setError(result.error)
       return

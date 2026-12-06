@@ -21,6 +21,7 @@ export default function CaretakerChildrenPage() {
   const [medicationInstructions, setMedicationInstructions] = useState('')
   const [formError, setFormError] = useState('')
   const [formSuccess, setFormSuccess] = useState('')
+  const [busy, setBusy] = useState(false)
 
   const myChildren = children.filter(
     (child) => child.active && child.primaryCaretakerId === session.id
@@ -28,23 +29,17 @@ export default function CaretakerChildrenPage() {
 
   const filteredChildren = myChildren.filter((child) => matchesChildSearch(child, search))
 
-  const myPendingAddRequests = addChildRequests.filter(
-    (request) => request.primaryCaretakerId === session.id
-  )
-  const myPendingRemoveRequests = removeChildRequests.filter((request) => {
-    if (request.requestedByUserId !== session.id) {
-      return false
-    }
-    const child = children.find((item) => item.id === request.childId)
-    return child?.primaryCaretakerId === session.id
-  })
+  // The server sends only this caretaker's pending requests.
+  const myPendingAddRequests = addChildRequests
+  const myPendingRemoveRequests = removeChildRequests
 
-  function handleSubmitRequest(event) {
+  async function handleSubmitRequest(event) {
     event.preventDefault()
     setFormError('')
     setFormSuccess('')
 
-    const result = submitAddChildRequest({
+    setBusy(true)
+    const result = await submitAddChildRequest({
       firstName,
       lastName,
       dateOfBirth,
@@ -57,6 +52,12 @@ export default function CaretakerChildrenPage() {
           }
         : null,
     })
+    setBusy(false)
+
+    if (!result.ok) {
+      setFormError(result.error)
+      return
+    }
 
     setFormSuccess('Request submitted. A staff member will review it soon.')
     setFirstName('')
@@ -191,7 +192,7 @@ export default function CaretakerChildrenPage() {
           </div>
 
           <div className="caretaker-form-actions">
-            <Button type="submit">Submit request</Button>
+            <Button type="submit" disabled={busy}>Submit request</Button>
           </div>
         </form>
       </section>
@@ -216,15 +217,11 @@ export default function CaretakerChildrenPage() {
             ))}
 
             {myPendingRemoveRequests.map((request) => {
-              const child = children.find((item) => item.id === request.childId)
-              if (!child) {
-                return null
-              }
               return (
                 <DataRow
                   key={request.id}
-                  firstName={child.firstName}
-                  lastName={child.lastName}
+                  firstName={request.childFirstName}
+                  lastName={request.childLastName}
                   fields={[{ label: 'Status', value: 'Awaiting staff review (remove)' }]}
                 />
               )
