@@ -70,14 +70,8 @@ router.patch(
     const skipAddress = row.role === 'staff' && isAddressEmpty(mailingAddress)
     check(validateEmail(email), validatePhone(phone), skipAddress ? null : validateAddress(mailingAddress))
 
+    // Accounts may share an email address (everyone signs in with a username).
     const emailLookup = lookupHash(str(email))
-    const taken = await q('SELECT 1 FROM users WHERE email_lookup = ? AND active = TRUE AND username <> ?', [
-      emailLookup,
-      row.username,
-    ])
-    if (taken.length) {
-      throw new HttpError(409, 'Another active account already uses this email address.')
-    }
 
     await q(
       `UPDATE users SET email_enc = ?, email_lookup = ?, phone_enc = ?,
@@ -148,10 +142,6 @@ router.post(
 
     const created = await tx(async (conn) => {
       const request = await pendingRequest('account_requests', req.params.id, conn)
-      const emailTaken = await q('SELECT 1 FROM users WHERE email_lookup = ? AND active = TRUE', [request.email_lookup], conn)
-      if (emailTaken.length) {
-        throw new HttpError(409, 'An active account already uses this email address.')
-      }
       const username = await generateUsername(request.first_name, request.last_name, conn)
       await q(
         `INSERT INTO users (username, first_name, last_name, role, password_hash, must_change_password,

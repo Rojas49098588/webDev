@@ -29,6 +29,7 @@ import {
   validatePassword,
   ageOn,
 } from '../src/validation.js'
+import { emailFor, testEmail } from './test-email.js'
 import { toCents, fromCents } from '../src/db.js'
 import { todayInFacility } from '../src/time.js'
 
@@ -173,21 +174,17 @@ try {
     }
 
     // The test data has no email addresses, but every account needs one for
-    // the sign-in code. example.com is reserved for examples, so nothing is
-    // ever sent to a real person.
+    // the sign-in code. By default they use example.com, which is reserved for
+    // examples, so nothing reaches a real person; TEST_EMAIL gives them all
+    // one tester's address instead (see test-email.js). Accounts may share an
+    // address: everyone signs in with a username.
     // Same name and phone as an existing account: this file was imported before.
     const sameName = await run('SELECT phone_enc FROM users WHERE first_name = ? AND last_name = ?', [firstName, lastName])
     if (sameName.some((u) => decrypt(u.phone_enc) === normalizePhone(phone))) {
       throw new Error(`${name} is already in the database. This data looks imported already; run "npm run db:reset" first.`)
     }
     const emailBase = `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z.]/g, '')
-    let email = `${emailBase}@example.com`
-    for (let n = 2; (await run('SELECT 1 FROM users WHERE email_lookup = ?', [lookupHash(email)])).length; n++) {
-      email = `${emailBase}${n}@example.com`
-    }
-    if (!email.startsWith(`${emailBase}@`)) {
-      report.notes.push(`${where}: another account already uses ${emailBase}@example.com, so this one got ${email}.`)
-    }
+    const email = emailFor(`${emailBase}@example.com`)
 
     const username = await uniqueUsername(firstName, lastName)
     await run(
@@ -211,7 +208,11 @@ try {
   for (const { number, values } of rows('CareTakers', 1)) {
     await addAccount('caretaker', 'CareTakers', number, values[0], values[1], values[2], values[3])
   }
-  report.notes.push('The test data has no email addresses. Each account got first.last@example.com.')
+  report.notes.push(
+    testEmail
+      ? `The test data has no email addresses. Every account got ${testEmail} (TEST_EMAIL).`
+      : 'The test data has no email addresses. Each account got first.last@example.com.'
+  )
 
   // ---------- Children ----------
   const children = new Map() // "First Last" -> { childId, primary }
