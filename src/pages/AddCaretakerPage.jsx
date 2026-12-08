@@ -34,6 +34,7 @@ export default function AddCaretakerPage() {
   const [selectedChildId, setSelectedChildId] = useState(
     myChildren[0]?.id ?? ''
   )
+  const [existingCaretakerId, setExistingCaretakerId] = useState('')
   const [form, setForm] = useState(EMPTY_FORM)
   const [confirmingCaretaker, setConfirmingCaretaker] = useState(false)
   const [error, setError] = useState('')
@@ -60,6 +61,24 @@ export default function AddCaretakerPage() {
     })
   })
 
+  const existingCaretakersById = new Map()
+  authorizedCaretakers.forEach((caretaker) => {
+    const existing = existingCaretakersById.get(caretaker.id)
+    if (existing) {
+      existing.childIds.push(caretaker.childId)
+      existing.childNames.push(caretaker.childName)
+      existing.childLinks.push({ childId: caretaker.childId, childName: caretaker.childName })
+    } else {
+      existingCaretakersById.set(caretaker.id, {
+        ...caretaker,
+        childIds: [caretaker.childId],
+        childNames: [caretaker.childName],
+        childLinks: [{ childId: caretaker.childId, childName: caretaker.childName }],
+      })
+    }
+  })
+  const existingCaretakers = [...existingCaretakersById.values()]
+
   // ============================================================
   // ADD / REMOVE CARETAKER
   // ============================================================
@@ -68,6 +87,26 @@ export default function AddCaretakerPage() {
     setForm((current) => ({ ...current, [field]: value }))
     setError('')
     setSuccess('')
+  }
+
+  function handleSelectExistingCaretaker(caretakerId) {
+    setExistingCaretakerId(caretakerId)
+    setError('')
+    setSuccess('')
+
+    const caretaker = existingCaretakers.find((item) => item.id === caretakerId)
+    if (!caretaker) {
+      setForm(EMPTY_FORM)
+      return
+    }
+
+    setForm({
+      firstName: caretaker.firstName,
+      lastName: caretaker.lastName,
+      email: caretaker.email,
+      phone: caretaker.phone,
+      mailingAddress: caretaker.address ?? EMPTY_ADDRESS,
+    })
   }
 
   function handleAddCaretaker(event) {
@@ -101,6 +140,7 @@ export default function AddCaretakerPage() {
     setSuccess(
       `${result.caretaker.firstName} ${result.caretaker.lastName} was added as an authorized caretaker.`
     )
+    setExistingCaretakerId('')
     setForm(EMPTY_FORM)
     setConfirmingCaretaker(false)
   }
@@ -165,9 +205,9 @@ export default function AddCaretakerPage() {
           </p>
         ) : (
           <div className="authorized-caretaker-list">
-            {authorizedCaretakers.map((caretaker) => (
+            {existingCaretakers.map((caretaker) => (
               <div
-                key={`${caretaker.id}-${caretaker.childId}`}
+                key={caretaker.id}
                 className="authorized-caretaker-row"
               >
                 <Avatar
@@ -186,18 +226,23 @@ export default function AddCaretakerPage() {
                   </Link>
 
                   <span>
-                    Authorized for {caretaker.childName}
+                    Authorized for {caretaker.childNames.join(', ')}
                   </span>
                 </div>
 
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="authorized-caretaker-remove"
-                  onClick={() => handleRemoveCaretaker(caretaker)}
-                >
-                  Remove
-                </Button>
+                <div className="authorized-caretaker-child-actions">
+                  {caretaker.childLinks.map((child) => (
+                    <Button
+                      key={child.childId}
+                      size="sm"
+                      variant="ghost"
+                      className="authorized-caretaker-remove"
+                      onClick={() => handleRemoveCaretaker({ ...caretaker, ...child })}
+                    >
+                      Remove from {child.childName}
+                    </Button>
+                  ))}
+                </div>
               </div>
             ))}
           </div>
@@ -212,7 +257,7 @@ export default function AddCaretakerPage() {
         <div className="add-caretaker-section-header">
           <h2>Add a caretaker</h2>
           <p>
-            Enter the details of someone you authorize to drop off and pick up your child. All fields are required.
+            Add an existing caretaker to another child, or enter the details of a new caretaker. All fields are required.
           </p>
         </div>
 
@@ -242,7 +287,13 @@ export default function AddCaretakerPage() {
               id="caretaker-child"
               value={selectedChildId}
               onChange={(event) => {
-                setSelectedChildId(event.target.value)
+                const childId = event.target.value
+                const selectedCaretaker = existingCaretakers.find((caretaker) => caretaker.id === existingCaretakerId)
+                setSelectedChildId(childId)
+                if (selectedCaretaker?.childIds.includes(childId)) {
+                  setExistingCaretakerId('')
+                  setForm(EMPTY_FORM)
+                }
                 setError('')
                 setSuccess('')
               }}
@@ -253,6 +304,33 @@ export default function AddCaretakerPage() {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="add-caretaker-field">
+            <label htmlFor="existing-caretaker">
+              Existing authorized caretaker
+            </label>
+
+            <select
+              id="existing-caretaker"
+              value={existingCaretakerId}
+              onChange={(event) => handleSelectExistingCaretaker(event.target.value)}
+            >
+              <option value="">Enter a new caretaker</option>
+              {existingCaretakers.map((caretaker) => {
+                const alreadyAuthorized = caretaker.childIds.includes(selectedChildId)
+                const authorizedChildren = caretaker.childNames.join(', ')
+                return (
+                  <option key={caretaker.id} value={caretaker.id} disabled={alreadyAuthorized}>
+                    {caretaker.firstName} {caretaker.lastName} ({caretaker.email}) — authorized for {authorizedChildren}
+                    {alreadyAuthorized ? ' (already authorized for this child)' : ''}
+                  </option>
+                )
+              })}
+            </select>
+            <small>
+              Selecting a caretaker fills in their contact details. Contact edits may affect their links to other children.
+            </small>
           </div>
 
           <div className="add-caretaker-field">
@@ -302,9 +380,12 @@ export default function AddCaretakerPage() {
             <input
               id="caretaker-phone"
               type="tel"
-              placeholder="2145550123"
-              value={form.phone}
-              onChange={(event) => updateField('phone', event.target.value)}
+              inputMode="numeric"
+              autoComplete="tel"
+              maxLength={14}
+              placeholder="(214) 555-0123"
+              value={formatPhone(form.phone)}
+              onChange={(event) => updateField('phone', formatPhone(event.target.value))}
             />
           </div>
 

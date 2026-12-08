@@ -7,6 +7,7 @@ import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
 import AddressFields from '../components/ui/AddressFields.jsx'
 import { parseAddress } from '../utils/address.js'
+import { formatPhone } from '../utils/validation.js'
 import './UserProfilePage.css'
 
 export default function UserProfilePage() {
@@ -122,9 +123,16 @@ export default function UserProfilePage() {
             <div className="info-row">
               <span>Phone</span>
               {editing ? (
-                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  maxLength={14}
+                  value={formatPhone(phone)}
+                  onChange={(e) => setPhone(formatPhone(e.target.value))}
+                />
               ) : (
-                <strong>{user.phone}</strong>
+                <strong>{formatPhone(user.phone)}</strong>
               )}
             </div>
             <div className="info-row info-row-address">

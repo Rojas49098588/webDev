@@ -93,6 +93,18 @@
   flex-shrink: 0;
 }
 
+.authorized-caretaker-child-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.authorized-caretaker-child-actions .authorized-caretaker-remove {
+  margin-left: 0;
+}
+
 .authorized-caretaker-info small {
   margin-top: 0.15rem;
   color: var(--ink-faint);
@@ -243,6 +255,17 @@
    ============================================================ */
 
 @media (max-width: 700px) {
+  .authorized-caretaker-row {
+    flex-wrap: wrap;
+  }
+
+  .authorized-caretaker-child-actions {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+
   .add-caretaker-form {
     grid-template-columns: 1fr;
   }

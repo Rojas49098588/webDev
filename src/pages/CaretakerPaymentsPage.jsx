@@ -16,7 +16,7 @@ import './Payments.css'
 // the oldest unpaid bill first, then the next, so the caretaker never has
 // to split a payment across bills by hand.
 export default function CaretakerPaymentsPage() {
-  const { session, children, getChildPayments, getChildBalance, makePayment } = useApp()
+  const { session, children, paymentRecords, getChildPayments, getChildBalance, makePayment } = useApp()
 
   const [search, setSearch] = useState('')
   const [selectedChildId, setSelectedChildId] = useState('')
@@ -31,7 +31,29 @@ export default function CaretakerPaymentsPage() {
   const [paySuccess, setPaySuccess] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const myChildren = children.filter((child) => child.active && child.primaryCaretakerId === session.id)
+  const activeChildren = children.filter((child) => child.active && child.primaryCaretakerId === session.id)
+  const activeChildIds = new Set(activeChildren.map((child) => child.id))
+  const archivedChildrenById = new Map()
+  for (const payment of paymentRecords) {
+    if (payment.primaryCaretakerId !== session.id || activeChildIds.has(payment.childId)) {
+      continue
+    }
+    const archivedChild = archivedChildrenById.get(payment.childId)
+    if (archivedChild) {
+      archivedChild.balanceCents += Math.round(payment.balance * 100)
+    } else {
+      archivedChildrenById.set(payment.childId, {
+        id: payment.childId,
+        firstName: payment.childFirstName,
+        lastName: payment.childLastName,
+        primaryCaretakerId: payment.primaryCaretakerId,
+        active: false,
+        balanceCents: Math.round(payment.balance * 100),
+      })
+    }
+  }
+  const archivedChildren = [...archivedChildrenById.values()].filter((child) => child.balanceCents > 0)
+  const myChildren = [...activeChildren, ...archivedChildren]
   const filteredChildren = myChildren.filter((child) => matchesChildSearch(child, search))
   const selectedChild = myChildren.find((child) => child.id === selectedChildId)
 
@@ -103,11 +125,17 @@ export default function CaretakerPaymentsPage() {
         </div>
       </div>
 
+      {paySuccess && (
+        <div className="payments-success" role="status">
+          {paySuccess}
+        </div>
+      )}
+
       <section className="payments-section">
         <div className="caretaker-payments-section-header">
           <div>
             <h2>Search My Children</h2>
-            <p>Search by first name, last name, or birth year.</p>
+            <p>Search by name or birth year. Archived children are shown only while they have a balance.</p>
           </div>
         </div>
 
@@ -140,7 +168,10 @@ export default function CaretakerPaymentsPage() {
                 <strong>
                   {child.firstName} {child.lastName}
                 </strong>
-                <span>Balance: ${getChildBalance(child.id).toFixed(2)}</span>
+                <span>
+                  {child.active ? '' : 'Archived · '}
+                  Balance: ${getChildBalance(child.id).toFixed(2)}
+                </span>
               </button>
             ))
           )}
@@ -155,15 +186,10 @@ export default function CaretakerPaymentsPage() {
                 {selectedChild.firstName} {selectedChild.lastName}
               </h2>
               <p>Balance owed: ${balance.toFixed(2)}</p>
+              {!selectedChild.active && <p>This child is archived; payment history remains available.</p>}
             </div>
             {balance > 0 && !paying && <Button onClick={startPayment}>Pay now</Button>}
           </div>
-
-          {paySuccess && (
-            <div className="payments-success" role="status">
-              {paySuccess}
-            </div>
-          )}
 
           {paying && (
             <form className="caretaker-payment-form" onSubmit={handlePaySubmit} noValidate>

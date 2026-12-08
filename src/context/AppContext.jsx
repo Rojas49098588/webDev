@@ -404,10 +404,16 @@ export function AppProvider({ children }) {
   // Pays toward a child's balance; the server applies it to the oldest bill first.
   async function makePayment(childId, amount, card) {
     const child = state.children.find((c) => c.id === childId)
+    const archivedChildPayment = state.paymentRecords.find((record) => record.childId === childId)
     const result = await post(`/caretaker/children/${childId}/payments`, { amount: String(amount), card })
     if (result.ok) {
       await reload(['paymentRecords'])
-      logActivity(`${actorName} paid $${Number(amount).toFixed(2)} for ${child?.firstName} ${child?.lastName}`)
+      const childName = child
+        ? `${child.firstName} ${child.lastName}`
+        : archivedChildPayment
+          ? `${archivedChildPayment.childFirstName} ${archivedChildPayment.childLastName}`
+          : 'a child'
+      logActivity(`${actorName} paid $${Number(amount).toFixed(2)} for ${childName}`)
     }
     return result
   }

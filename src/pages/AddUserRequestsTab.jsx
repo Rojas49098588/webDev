@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import DataRow from '../components/ui/DataRow.jsx'
 import Button from '../components/ui/Button.jsx'
+import { formatPhone } from '../utils/validation.js'
 
 // Lets a long email wrap after the "@" instead of mid-word.
 function breakAfterAt(email) {
@@ -85,7 +86,7 @@ export default function AddUserRequestsTab() {
               fields={[
                 { label: 'Role', value: request.role === 'staff' ? 'Staff' : 'Caretaker', grow: 0.7 },
                 { label: 'Email', value: breakAfterAt(request.email), grow: 1.7 },
-                { label: 'Phone', value: request.phone },
+                { label: 'Phone', value: formatPhone(request.phone) },
                 { label: 'Address', value: request.mailingAddress || '—', grow: 1.6 },
               ]}
               actions={

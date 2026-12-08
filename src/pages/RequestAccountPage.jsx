@@ -5,6 +5,7 @@ import AuthSplitLayout from '../components/layout/AuthSplitLayout.jsx'
 import Button from '../components/ui/Button.jsx'
 import AddressFields from '../components/ui/AddressFields.jsx'
 import { EMPTY_ADDRESS } from '../utils/address.js'
+import { formatPhone } from '../utils/validation.js'
 
 const EMPTY_FORM = {
   role: 'caretaker',
@@ -93,9 +94,12 @@ export default function RequestAccountPage() {
           <input
             id="request-phone"
             type="tel"
-            placeholder="2145550123"
-            value={form.phone}
-            onChange={(e) => updateField('phone', e.target.value)}
+            inputMode="numeric"
+            autoComplete="tel"
+            maxLength={14}
+            placeholder="(214) 555-0123"
+            value={formatPhone(form.phone)}
+            onChange={(e) => updateField('phone', formatPhone(e.target.value))}
           />
           <p className="password-hint">10 digits, cannot start with 0</p>
 

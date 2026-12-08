@@ -4,26 +4,34 @@
 // email service (for example nodemailer with a Gmail app password); nothing
 // else needs to change.
 
-import { Resend } from 'resend'
-import { config } from './config.js'
+// Note: below is for using Resend (for when we want to actually send to inboxes)
+//import { Resend } from 'resend'
+// import { config } from './config.js'
+// const resend = new Resend(config.resendApiKey)
+// const FROM_EMAIL = 'Smart Children <onboarding@resend.dev>'
 
-const resend = new Resend(config.resendApiKey)
-const FROM_EMAIL = 'Smart Children <onboarding@resend.dev>'
+import nodemailer from 'nodemailer'
+
+const transporter = nodemailer.createTransport({
+  host: '127.0.0.1',
+  port: 1025,
+  secure: false,
+})
+
+const FROM_EMAIL = 'Smart Children <noreply@smartchildren.local>'
 
 async function send(to, subject, lines) {
-  const { data, error } = await resend.emails.send({
-    from: FROM_EMAIL,
-    to: [to],
-    subject,
-    text: lines.join('\n'),
-  })
-
-  if (error) {
+  try {
+    return await transporter.sendMail({
+      from: FROM_EMAIL,
+      to,
+      subject,
+      text: lines.join('\n'),
+    })
+  } catch (error) {
     console.error('Email delivery failed:', error)
     throw new Error('Unable to send email.')
   }
-
-  return data
 }
 
 export function sendSecurityCode(email, code) {

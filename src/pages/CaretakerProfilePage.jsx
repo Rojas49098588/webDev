@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext.jsx'
 import Card from '../components/ui/Card.jsx'
 import Avatar from '../components/ui/Avatar.jsx'
 import Badge from '../components/ui/Badge.jsx'
+import { formatPhone } from '../utils/validation.js'
 import './UserProfilePage.css'
 
 export default function CaretakerProfilePage() {
@@ -66,7 +67,7 @@ export default function CaretakerProfilePage() {
           </div>
           <div className="info-row">
             <span>Phone</span>
-            <strong>{caretaker.phone}</strong>
+            <strong>{formatPhone(caretaker.phone)}</strong>
           </div>
           <div className="info-row info-row-address">
             <span>Mailing address</span>
