@@ -1,1260 +1,437 @@
-import { createContext, useContext, useReducer } from 'react'
-import { ADMIN_SEED } from '../data/seed.js'
-import { generateSecurityCode, generateTempPassword, hashPassword, validatePasswordComplexity } from '../utils/auth.js'
-import { SAMPLE_USERS, SAMPLE_ADD_REQUESTS, SAMPLE_REMOVE_REQUESTS } from '../data/users.js'
-import { SAMPLE_CHILDREN, SAMPLE_ADD_CHILD_REQUESTS, SAMPLE_REMOVE_CHILD_REQUESTS,
-        SAMPLE_ATTENDANCE_RECORDS, SAMPLE_PAYMENT_RECORDS } from '../data/children.js'
-import {
-  validateName,
-  validateDateOfBirth,
-  validateCardNumber,
-  validateExpiration,
-  validateCVV,
-  validateEmail,
-  validatePhone,
-  formatPhone,
-} from '../utils/validation.js'
-import { validateAddress, formatAddress, isAddressEmpty } from '../utils/address.js'
+import { createContext, useCallback, useContext, useEffect, useReducer } from 'react'
+import { get, post, patch, setCsrfToken, setSessionExpiredHandler } from '../api/client.js'
+import { validateName, validateEmail, validatePhone } from '../utils/validation.js'
+import { validateAddress } from '../utils/address.js'
 
-export const SECURITY_CODE_TTL_MS = 5 * 60 * 1000
+// All data now lives in the MySQL database behind the API server. This
+// context keeps a copy of what the signed-in user is allowed to see, so pages
+// can read arrays like `children` the way they did before, and every change
+// goes through an API call and then reloads the affected data.
+//
+// The server decides what each role receives and re-checks every action
+// (role, ownership, validation). Checks in this file and in the pages are
+// only for quick feedback; they are not what keeps data safe.
 
-const initialState = {
-  admin: { ...ADMIN_SEED },
-  session: null,
-  pendingLogin: null,
-
-  // USER MANAGEMENT ===================================
-
-  users: [...SAMPLE_USERS],
-  addRequests: [...SAMPLE_ADD_REQUESTS],
-  removeRequests: [...SAMPLE_REMOVE_REQUESTS],
-
-  // CHILD MANAGEMENT ===================================
-
-  children: SAMPLE_CHILDREN.map((child) => ({
-    ...child,
-    authorizedCaretakers: child.authorizedCaretakers ?? [],
-  })),
-  addChildRequests: [...SAMPLE_ADD_CHILD_REQUESTS],
-  removeChildRequests: [...SAMPLE_REMOVE_CHILD_REQUESTS],
-
-// ATTENDANCE / PAYMENTS ==============================
-  attendanceRecords: [...SAMPLE_ATTENDANCE_RECORDS],
-  paymentRecords: [...SAMPLE_PAYMENT_RECORDS], 
-
-//ACTIVITY LOG ===================================
-  activity: [],
+const EMPTY_DATA = {
+  users: [],
+  addRequests: [],
+  removeRequests: [],
+  children: [],
+  addChildRequests: [],
+  removeChildRequests: [],
+  attendanceRecords: [],
+  paymentRecords: [],
 }
 
-function getCurrentAccount(state) {
-  if (!state.session) {
-    return null
-  }
-  if (state.session.role === 'admin') {
-    return state.admin
-  }
-  return state.users.find((user) => user.id === state.session.id) ?? null
+const initialState = {
+  ready: false, // finished asking the server whether we're signed in
+  loaded: false, // finished loading the signed-in role's data
+  session: null, // { role, id }
+  account: null, // { username, role, firstName, lastName, email, mustChangePassword }
+  pendingLogin: null, // { username, maskedEmail } between the two sign-in steps
+  ...EMPTY_DATA,
+  activity: [],
 }
 
 function reducer(state, action) {
   switch (action.type) {
-    case 'LOGIN_BEGIN':
+    case 'READY':
+      return { ...state, ready: true }
+    case 'PENDING_LOGIN':
       return { ...state, pendingLogin: action.payload }
-    case 'LOGIN_SUCCESS':
+    case 'SIGNED_IN':
       return {
         ...state,
-        session: { role: action.payload.role, id: action.payload.id },
+        ready: true,
+        loaded: false,
         pendingLogin: null,
+        account: action.payload,
+        session: { role: action.payload.role, id: action.payload.id },
       }
-    case 'LOGOUT':
-      return { ...state, session: null, pendingLogin: null }
-    case 'SET_PASSWORD_HASH':
-      if (action.payload.role === 'admin') {
-        return {
-          ...state,
-          admin: {
-            ...state.admin,
-            passwordHash: action.payload.passwordHash,
-            mustChangePassword: action.payload.mustChangePassword,
-          },
-        }
-      }
-      return {
-        ...state,
-        users: state.users.map((user) =>
-          user.id === action.payload.id
-            ? {
-                ...user,
-                passwordHash: action.payload.passwordHash,
-                mustChangePassword: action.payload.mustChangePassword,
-              }
-            : user
-        ),
-      }
-
-    // USER MANAGEMENT =================================
-    case 'UPDATE_USER':
-      return {
-        ...state,
-        users: state.users.map((user) =>
-          user.id === action.payload.id
-            ? {
-                ...user,
-                email: action.payload.email,
-                phone: action.payload.phone,
-                mailingAddress: action.payload.mailingAddress,
-              }
-            : user
-        ),
-      }
-    case 'SUBMIT_ADD_REQUEST':
-      return {
-        ...state,
-        addRequests: [...state.addRequests, action.payload],
-      }
-    case 'APPROVE_ADD_REQUEST':
-      return {
-        ...state,
-        users: [...state.users, action.payload.user],
-        addRequests: state.addRequests.filter(
-          (request) => request.id !== action.payload.requestId
-        ),
-      }
-    case 'APPROVE_REMOVE_REQUEST':
-      return {
-        ...state,
-        users: state.users.map((user) =>
-          user.id === action.payload.userId
-            ? { ...user, active: false }
-            : user
-        ),
-        removeRequests: state.removeRequests.filter(
-          (request) => request.id !== action.payload.requestId
-        ),
-      }
-
-    // CHILD MANAGEMENT =================================
-
-    case 'APPROVE_ADD_CHILD_REQUEST':
-      return {
-        ...state,
-        children: [...state.children, action.payload.child],
-        addChildRequests: state.addChildRequests.filter(
-          (request) => request.id !== action.payload.requestId
-        ),
-      }
-    case 'DENY_ADD_CHILD_REQUEST':
-      return {
-        ...state,
-        addChildRequests: state.addChildRequests.filter(
-          (request) => request.id !== action.payload.requestId
-        ),
-      }
-    case 'APPROVE_REMOVE_CHILD_REQUEST':
-      return {
-        ...state,
-        children: state.children.map((child) =>
-          child.id === action.payload.childId
-            ? { ...child, active: false }
-            : child
-        ),
-        removeChildRequests: state.removeChildRequests.filter(
-          (request) => request.id !== action.payload.requestId
-        ),
-      }
-    case 'DENY_REMOVE_CHILD_REQUEST':
-      return {
-        ...state,
-        removeChildRequests: state.removeChildRequests.filter(
-          (request) => request.id !== action.payload.requestId
-        ),
-      }
-    case 'SUBMIT_ADD_CHILD_REQUEST':
-      return {
-        ...state,
-        addChildRequests: [...state.addChildRequests, action.payload],
-      }
-    case 'ADD_AUTHORIZED_CARETAKER':
-      return {
-        ...state,
-        children: state.children.map((child) =>
-          child.id === action.payload.childId
-            ? {
-                ...child,
-                authorizedCaretakers: [
-                  ...(child.authorizedCaretakers ?? []),
-                  action.payload.caretaker,
-                ],
-              }
-            : child
-        ),
-      }
-    case 'REMOVE_AUTHORIZED_CARETAKER':
-      return {
-        ...state,
-        children: state.children.map((child) =>
-          child.id === action.payload.childId
-            ? {
-                ...child,
-                authorizedCaretakers: (child.authorizedCaretakers ?? []).filter(
-                  (caretaker) => caretaker.id !== action.payload.caretakerId
-                ),
-              }
-            : child
-        ),
-      }
-    case 'REMOVE_SECONDARY_CARETAKER':
-      return {
-        ...state,
-        children: state.children.map((child) =>
-          child.id === action.payload.childId
-            ? {
-                ...child,
-                otherCaretakerIds: (child.otherCaretakerIds ?? []).filter(
-                  (caretakerId) => caretakerId !== action.payload.caretakerId
-                ),
-              }
-            : child
-        ),
-      }
-    case 'SUBMIT_REMOVE_CHILD_REQUEST':
-      return {
-        ...state,
-        removeChildRequests: [...state.removeChildRequests, action.payload],
-      }
-
-    // ATTENDANCE =============================================
-
-    case 'ADD_ATTENDANCE_RECORD':
-      return {
-        ...state,
-        attendanceRecords: [
-          ...state.attendanceRecords,
-          action.payload,
-        ],
-      }
-
-    // PAYMENTS =================================================
-    case 'ADD_PAYMENT_RECORD':
-      return {
-        ...state,
-        paymentRecords: [
-          ...state.paymentRecords,
-          action.payload,
-        ],
-      }
-
-    case 'UPDATE_PAYMENT_RECORD':
-      return {
-        ...state,
-        paymentRecords: state.paymentRecords.map((record) =>
-          record.id === action.payload.id
-            ? action.payload
-            : record
-        ),
-      }
-
-    // ACTIVITY LOG =================================
+    case 'ACCOUNT':
+      return { ...state, account: { ...state.account, ...action.payload } }
+    case 'DATA':
+      return { ...state, ...action.payload, loaded: true }
+    case 'SIGNED_OUT':
+      return { ...initialState, ready: true }
     case 'LOG_ACTIVITY':
-      return {
-        ...state,
-        activity: [action.payload, ...state.activity].slice(0, 10),
-      }
+      return { ...state, activity: [action.payload, ...state.activity].slice(0, 10) }
     default:
       return state
   }
+}
+
+// What each role loads. Each entry: state key -> [API path, response field].
+const LOADERS = {
+  admin: {
+    users: ['/admin/users', 'users'],
+    addRequests: ['/admin/account-requests', 'requests'],
+    removeRequests: ['/admin/remove-user-requests', 'requests'],
+  },
+  staff: {
+    children: ['/staff/children', 'children'],
+    users: ['/staff/caretakers', 'users'],
+    addChildRequests: ['/staff/add-child-requests', 'requests'],
+    removeChildRequests: ['/staff/remove-child-requests', 'requests'],
+    attendanceRecords: ['/staff/attendance', 'records'],
+    paymentRecords: ['/staff/payments', 'payments'],
+  },
+  caretaker: {
+    children: ['/caretaker/children', 'children'],
+    users: ['/caretaker/me', 'user'],
+    addChildRequests: ['/caretaker/requests', 'addChildRequests'],
+    removeChildRequests: ['/caretaker/requests', 'removeChildRequests'],
+    attendanceRecords: ['/caretaker/attendance', 'records'],
+    paymentRecords: ['/caretaker/payments', 'payments'],
+  },
 }
 
 const AppContext = createContext(null)
 
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState)
-  const currentAccount = getCurrentAccount(state)
-  const isAuthenticated = state.session !== null
+  const role = state.session?.role
+
+  const signOutLocally = useCallback(() => {
+    setCsrfToken('')
+    dispatch({ type: 'SIGNED_OUT' })
+  }, [])
+
+  // Reloads some (or all) of the signed-in role's data from the server.
+  const reload = useCallback(
+    async (keys, forRole = role) => {
+      const loaders = LOADERS[forRole]
+      if (!loaders) return
+      const wanted = keys ?? Object.keys(loaders)
+      const paths = [...new Set(wanted.map((key) => loaders[key][0]))]
+      const responses = Object.fromEntries(await Promise.all(paths.map(async (p) => [p, await get(p)])))
+      const update = {}
+      for (const key of wanted) {
+        const [p, field] = loaders[key]
+        const response = responses[p]
+        if (response.ok) {
+          const value = response[field]
+          update[key] = Array.isArray(value) ? value : [value]
+        }
+      }
+      dispatch({ type: 'DATA', payload: update })
+    },
+    [role]
+  )
+
+  // On first load, ask the server if the session cookie is still valid, so a
+  // page refresh keeps you signed in.
+  useEffect(() => {
+    setSessionExpiredHandler(signOutLocally)
+    get('/auth/me').then((result) => {
+      if (result.ok) {
+        dispatch({ type: 'SIGNED_IN', payload: result.account })
+      } else {
+        dispatch({ type: 'READY' })
+      }
+    })
+  }, [signOutLocally])
+
+  // Load the role's data after signing in (not before the forced password change).
+  useEffect(() => {
+    if (state.session && !state.account?.mustChangePassword && !state.loaded) {
+      reload(undefined, state.session.role)
+    }
+  }, [state.session, state.account?.mustChangePassword, state.loaded, reload])
+
+  const currentAccount = state.account
+    ? role === 'caretaker' || role === 'staff'
+      ? { ...state.account, id: state.account.username }
+      : state.account
+    : null
   const actorName = currentAccount
     ? [currentAccount.firstName, currentAccount.lastName].filter(Boolean).join(' ') || currentAccount.username
     : 'Someone'
 
-  async function verifyCredentials(username, password) {
-    try {
-      const enteredHash = await hashPassword(password)
-
-      if (username === state.admin.username && enteredHash === state.admin.passwordHash) {
-        return { ok: true, role: 'admin', id: null }
-      }
-
-      const staffMatch = state.users.find(
-        (user) => user.role === 'staff' && user.active && user.username === username
-      )
-      if (staffMatch && staffMatch.passwordHash && enteredHash === staffMatch.passwordHash) {
-        return { ok: true, role: 'staff', id: staffMatch.id }
-      }
-
-      const caretakerMatch = state.users.find(
-        (user) => user.role === 'caretaker' && user.active && user.username === username
-      )
-      if (caretakerMatch && caretakerMatch.passwordHash && enteredHash === caretakerMatch.passwordHash) {
-        return { ok: true, role: 'caretaker', id: caretakerMatch.id }
-      }
-
-      return { ok: false }
-    } catch {
-      return { ok: false }
-    }
-  }
-
-  function beginLogin(role, id) {
-    const code = generateSecurityCode()
-    dispatch({
-      type: 'LOGIN_BEGIN',
-      payload: { code, expiresAt: Date.now() + SECURITY_CODE_TTL_MS, role, id },
-    })
-  }
-
-  function verifySecurityCode(code) {
-    if (!state.pendingLogin) {
-      return { ok: false, reason: 'invalid' }
-    }
-    if (Date.now() >= state.pendingLogin.expiresAt) {
-      return { ok: false, reason: 'expired' }
-    }
-    if (code !== state.pendingLogin.code) {
-      return { ok: false, reason: 'invalid' }
-    }
-    dispatch({
-      type: 'LOGIN_SUCCESS',
-      payload: { role: state.pendingLogin.role, id: state.pendingLogin.id },
-    })
-    return { ok: true, role: state.pendingLogin.role }
-  }
-
-  function logout() {
-    dispatch({ type: 'LOGOUT' })
-  }
-
-  // ACTIVITY LOG ================================
-
   function logActivity(message) {
-    dispatch({
-      type: 'LOG_ACTIVITY',
-      payload: { id: `activity-${Date.now()}`, message, timestamp: Date.now() },
-    })
+    dispatch({ type: 'LOG_ACTIVITY', payload: { id: `activity-${Date.now()}`, message, timestamp: Date.now() } })
+  }
+
+  // ---------- Sign-in ----------
+
+  async function login(username, password) {
+    const result = await post('/auth/login', { username, password })
+    if (result.ok) {
+      dispatch({ type: 'PENDING_LOGIN', payload: { username, maskedEmail: result.maskedEmail } })
+    }
+    return result
+  }
+
+  async function resendCode() {
+    if (!state.pendingLogin) return { ok: false, error: 'Sign in again.' }
+    return post('/auth/resend-code', { username: state.pendingLogin.username })
+  }
+
+  async function verifySecurityCode(code) {
+    if (!state.pendingLogin) return { ok: false, error: 'Sign in again.' }
+    const result = await post('/auth/verify-code', { username: state.pendingLogin.username, code })
+    if (!result.ok) return result
+    dispatch({ type: 'SIGNED_IN', payload: result.account })
+    return { ok: true, role: result.account.role }
+  }
+
+  function cancelLogin() {
+    dispatch({ type: 'PENDING_LOGIN', payload: null })
+  }
+
+  async function logout() {
+    await post('/auth/logout')
+    signOutLocally()
   }
 
   async function setNewPassword(newPassword) {
-    const error = validatePasswordComplexity(newPassword)
-    if (error) {
-      return { ok: false, error }
-    }
-    try {
-      const passwordHash = await hashPassword(newPassword)
-      dispatch({
-        type: 'SET_PASSWORD_HASH',
-        payload: {
-          role: state.session.role,
-          id: state.session.id,
-          passwordHash,
-          mustChangePassword: false,
-        },
-      })
-      return { ok: true }
-    } catch {
-      return { ok: false, error: 'Something went wrong. Please try again.' }
-    }
+    const result = await post('/auth/password', { newPassword })
+    if (result.ok) dispatch({ type: 'ACCOUNT', payload: { mustChangePassword: false } })
+    return result
   }
 
   async function changePassword(currentPassword, newPassword) {
-    try {
-      const account = getCurrentAccount(state)
-      const currentHash = await hashPassword(currentPassword)
-      if (currentHash !== account.passwordHash) {
-        return { ok: false, error: 'Current password is incorrect' }
-      }
-      const error = validatePasswordComplexity(newPassword)
-      if (error) {
-        return { ok: false, error }
-      }
-      const passwordHash = await hashPassword(newPassword)
-      dispatch({
-        type: 'SET_PASSWORD_HASH',
-        payload: {
-          role: state.session.role,
-          id: state.session.id,
-          passwordHash,
-          mustChangePassword: account.mustChangePassword,
-        },
-      })
-      return { ok: true }
-    } catch {
-      return { ok: false, error: 'Something went wrong. Please try again.' }
-    }
+    return post('/auth/password', { currentPassword, newPassword })
   }
 
-  // USER MANAGEMENT FUNCTIONS ================================
+  // ---------- Admin: users ----------
 
-  function updateUser(userId, { email, phone, mailingAddress }) {
-    const user = state.users.find((item) => item.id === userId)
-    if (!user) {
-      return { ok: false, error: 'User could not be found.' }
+  async function updateUser(userId, { email, phone, mailingAddress }) {
+    const result = await patch(`/admin/users/${encodeURIComponent(userId)}`, { email, phone, mailingAddress })
+    if (result.ok) {
+      await reload(['users'])
+      logActivity(`${actorName} updated ${result.user.firstName} ${result.user.lastName}'s contact information`)
     }
-
-    const emailError = validateEmail(email)
-    if (emailError) {
-      return { ok: false, error: emailError }
-    }
-
-    const phoneError = validatePhone(phone)
-    if (phoneError) {
-      return { ok: false, error: phoneError }
-    }
-
-    // Staff accounts don't require a mailing address; caretakers do.
-    const skipAddress = user.role === 'staff' && isAddressEmpty(mailingAddress)
-    const addressError = skipAddress ? null : validateAddress(mailingAddress)
-    if (addressError) {
-      return { ok: false, error: addressError }
-    }
-
-    dispatch({
-      type: 'UPDATE_USER',
-      payload: {
-        id: userId,
-        email: email.trim(),
-        phone: formatPhone(phone),
-        mailingAddress: skipAddress ? '' : formatAddress(mailingAddress),
-      },
-    })
-
-    logActivity(
-      `${actorName} updated ${user.firstName} ${user.lastName}'s contact information`
-    )
-
-    return { ok: true }
+    return result
   }
 
-  // ADD USER REQUESTS ========================================
-
-  function submitAccountRequest({ role, firstName, lastName, email, phone, mailingAddress }) {
-    if (role !== 'staff' && role !== 'caretaker') {
-      return { ok: false, error: 'Choose an account type.' }
-    }
-
-    const firstNameError = validateName(firstName)
-    if (firstNameError) {
-      return { ok: false, error: `First name: ${firstNameError}` }
-    }
-    const lastNameError = validateName(lastName)
-    if (lastNameError) {
-      return { ok: false, error: `Last name: ${lastNameError}` }
-    }
-
-    const emailError = validateEmail(email)
-    if (emailError) {
-      return { ok: false, error: emailError }
-    }
-
-    const phoneError = validatePhone(phone)
-    if (phoneError) {
-      return { ok: false, error: phoneError }
-    }
-
-    if (role === 'caretaker') {
-      const addressError = validateAddress(mailingAddress)
-      if (addressError) {
-        return { ok: false, error: addressError }
-      }
-    }
-
-    const normalizedEmail = email.trim().toLowerCase()
-    const emailTaken =
-      state.users.some((user) => user.active && user.email?.toLowerCase() === normalizedEmail) ||
-      state.addRequests.some((request) => request.email?.toLowerCase() === normalizedEmail)
-    if (emailTaken) {
-      return { ok: false, error: 'An account or pending request already uses this email address.' }
-    }
-
-    const request = {
-      id: `add-${Date.now()}`,
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      email: email.trim(),
-      phone: formatPhone(phone),
-      mailingAddress: role === 'caretaker' ? formatAddress(mailingAddress) : '',
-      role,
-    }
-
-    dispatch({ type: 'SUBMIT_ADD_REQUEST', payload: request })
-
-    return { ok: true }
+  async function submitAccountRequest(form) {
+    return post('/auth/account-requests', form)
   }
 
   async function approveAddUserRequest(requestId) {
-    const request = state.addRequests.find(
-      (item) => item.id === requestId
-    )
-
-    if (!request) {
-      return {
-        ok: false,
-        error: 'Add request could not be found.',
-      }
+    const result = await post(`/admin/account-requests/${requestId}/approve`)
+    if (result.ok) {
+      await reload(['users', 'addRequests'])
+      logActivity(`${actorName} approved a new account, ${result.username}`)
     }
-
-    let username = ''
-    let usernameExists = true
-
-    while (usernameExists) {
-      const randomDigits = Math.floor(10 + Math.random() * 90)
-
-      username =
-        request.firstName.charAt(0).toLowerCase() +
-        request.lastName.toLowerCase().replace(/[^a-z]/g, '') +
-        randomDigits
-
-      usernameExists = state.users.some(
-        (user) => user.username === username
-      )
-    }
-
-    const initialPassword = generateTempPassword()
-    const passwordHash = await hashPassword(initialPassword)
-
-    const newUser = {
-      id: `user-${Date.now()}`,
-      firstName: request.firstName,
-      lastName: request.lastName,
-      username,
-      email: request.email,
-      phone: request.phone,
-      mailingAddress: request.mailingAddress,
-      role: request.role,
-      groupNumber: request.groupNumber ?? null,
-      active: true,
-      connectedChildren: [],
-      passwordHash,
-      mustChangePassword: true,
-    }
-
-    dispatch({
-      type: 'APPROVE_ADD_REQUEST',
-      payload: {
-        requestId,
-        user: newUser,
-      },
-    })
-
-    logActivity(
-      `${actorName} approved adding ${newUser.firstName} ${newUser.lastName}`
-    )
-
-    return {
-      ok: true,
-      username,
-      initialPassword,
-    }
+    return result
   }
 
-  // REMOVE USER REQUESTS =========================================
-
-  function approveRemoveUserRequest(requestId) {
-    const request = state.removeRequests.find(
-      (item) => item.id === requestId
-    )
-
-    if (!request) {
-      return {
-        ok: false,
-        error: 'Remove request could not be found.',
-      }
-    }
-
-    const user = state.users.find(
-      (item) => item.id === request.userId
-    )
-
-    if (!user) {
-      return {
-        ok: false,
-        error: 'User could not be found.',
-      }
-    }
-
-    if (user.connectedChildren && user.connectedChildren.length > 0) {
-      return {
-        ok: false,
-        error:
-          'This user cannot be removed because a child is still connected to their account.',
-      }
-    }
-
-    dispatch({
-      type: 'APPROVE_REMOVE_REQUEST',
-      payload: {
-        requestId,
-        userId: request.userId,
-      },
-    })
-
-    logActivity(`${actorName} archived ${user.firstName} ${user.lastName}`)
-
-    return {
-      ok: true,
-    }
+  async function rejectAddUserRequest(requestId) {
+    const result = await post(`/admin/account-requests/${requestId}/reject`)
+    if (result.ok) await reload(['addRequests'])
+    return result
   }
 
-  // ADD CHILD REQUESTS ========================================
-
-  function approveAddChildRequest(requestId) {
-    const request = state.addChildRequests.find((item) => item.id === requestId)
-
-    if (!request) {
-      return { ok: false, error: 'Add-child request could not be found.' }
-    }
-
-    const nameError = validateName(request.firstName) || validateName(request.lastName)
-    if (nameError) {
-      return { ok: false, error: nameError }
-    }
-
-    const dobError = validateDateOfBirth(request.dateOfBirth)
-    if (dobError) {
-      return { ok: false, error: dobError }
-    }
-
-    const primaryCaretaker = state.users.find(
-      (user) => user.id === request.primaryCaretakerId && user.role === 'caretaker' && user.active
-    )
-    if (!primaryCaretaker) {
-      return { ok: false, error: 'The primary caretaker on this request could not be found.' }
-    }
-
-    const otherCaretakerIds = request.otherCaretakerIds ?? []
-    const hasInvalidOtherCaretaker = otherCaretakerIds.some(
-      (caretakerId) =>
-        !state.users.some((user) => user.id === caretakerId && user.role === 'caretaker' && user.active)
-    )
-    if (hasInvalidOtherCaretaker) {
-      return { ok: false, error: 'One of the other caretakers on this request could not be found.' }
-    }
-
-    const newChild = {
-      id: `child-${Date.now()}`,
-      firstName: request.firstName,
-      lastName: request.lastName,
-      dateOfBirth: request.dateOfBirth,
-      primaryCaretakerId: request.primaryCaretakerId,
-      otherCaretakerIds,
-      medications: request.medications ?? [],
-      active: true,
-    }
-
-    dispatch({
-      type: 'APPROVE_ADD_CHILD_REQUEST',
-      payload: { requestId, child: newChild },
-    })
-
-    logActivity(
-      `${currentAccount.firstName} ${currentAccount.lastName} approved adding ${newChild.firstName} ${newChild.lastName}`
-    )
-
-    return { ok: true }
+  async function requestUserRemoval(username) {
+    const result = await post('/admin/remove-user-requests', { username })
+    if (result.ok) await reload(['removeRequests'])
+    return result
   }
 
-  function denyAddChildRequest(requestId) {
-    const request = state.addChildRequests.find(
-      (item) => item.id === requestId
-    )
-
-    if (!request) {
-      return {
-        ok: false,
-        error: 'Add-child request could not be found.',
-      }
+  async function approveRemoveUserRequest(requestId) {
+    const request = state.removeRequests.find((r) => r.id === requestId)
+    const result = await post(`/admin/remove-user-requests/${requestId}/approve`)
+    if (result.ok) {
+      await reload(['users', 'removeRequests'])
+      logActivity(`${actorName} archived ${request?.userId ?? 'a user'}`)
     }
-
-    dispatch({
-      type: 'DENY_ADD_CHILD_REQUEST',
-      payload: { requestId },
-    })
-
-    return { ok: true }
+    return result
   }
 
-  // REMOVE CHILD REQUESTS =========================================
-
-  function approveRemoveChildRequest(requestId) {
-    const request = state.removeChildRequests.find((item) => item.id === requestId)
-
-    if (!request) {
-      return { ok: false, error: 'Remove-child request could not be found.' }
-    }
-
-    const child = state.children.find((item) => item.id === request.childId)
-
-    if (!child) {
-      return { ok: false, error: 'Child could not be found.' }
-    }
-
-    if (request.requestedByUserId !== child.primaryCaretakerId) {
-      return {
-        ok: false,
-        error: "Only the primary caretaker can request this child's removal.",
-      }
-    }
-
-    dispatch({
-      type: 'APPROVE_REMOVE_CHILD_REQUEST',
-      payload: { requestId, childId: request.childId },
-    })
-
-    logActivity(`${currentAccount.firstName} ${currentAccount.lastName} archived ${child.firstName} ${child.lastName}`)
-
-    return { ok: true }
+  async function rejectRemoveUserRequest(requestId) {
+    const result = await post(`/admin/remove-user-requests/${requestId}/reject`)
+    if (result.ok) await reload(['removeRequests'])
+    return result
   }
 
-  function denyRemoveChildRequest(requestId) {
-    const request = state.removeChildRequests.find(
-      (item) => item.id === requestId
-    )
+  // ---------- Staff: child requests ----------
 
-    if (!request) {
-      return {
-        ok: false,
-        error: 'Remove-child request could not be found.',
-      }
+  async function approveAddChildRequest(requestId) {
+    const result = await post(`/staff/add-child-requests/${requestId}/approve`)
+    if (result.ok) {
+      await reload(['children', 'addChildRequests'])
+      logActivity(`${actorName} approved adding ${result.child.firstName} ${result.child.lastName}`)
     }
-
-    dispatch({
-      type: 'DENY_REMOVE_CHILD_REQUEST',
-      payload: { requestId },
-    })
-
-    return { ok: true }
+    return result
   }
 
-  // CHILD MANAGEMENT FUNCTIONS ================================
+  async function denyAddChildRequest(requestId) {
+    const result = await post(`/staff/add-child-requests/${requestId}/reject`)
+    if (result.ok) await reload(['addChildRequests'])
+    return result
+  }
 
-  function submitAddChildRequest({firstName, lastName, dateOfBirth, medication,}) {
-    const nameError = validateName(firstName) || validateName(lastName)
-    if (nameError) {
-      return { ok: false, error: nameError }
+  async function approveRemoveChildRequest(requestId) {
+    const request = state.removeChildRequests.find((r) => r.id === requestId)
+    const result = await post(`/staff/remove-child-requests/${requestId}/approve`)
+    if (result.ok) {
+      await reload(['children', 'removeChildRequests'])
+      logActivity(`${actorName} archived ${request?.childFirstName ?? ''} ${request?.childLastName ?? ''}`.trim())
     }
+    return result
+  }
 
-    const dobError = validateDateOfBirth(dateOfBirth)
-    if (dobError) {
-      return { ok: false, error: dobError }
-    }
+  async function denyRemoveChildRequest(requestId) {
+    const result = await post(`/staff/remove-child-requests/${requestId}/reject`)
+    if (result.ok) await reload(['removeChildRequests'])
+    return result
+  }
 
-    const isSameChild = (item) =>
-      item.primaryCaretakerId === state.session.id &&
-      item.firstName.trim().toLowerCase() === firstName.trim().toLowerCase() &&
-      item.lastName.trim().toLowerCase() === lastName.trim().toLowerCase() &&
-      item.dateOfBirth === dateOfBirth
+  // ---------- Caretaker: children and caretakers ----------
 
-    if (state.addChildRequests.some(isSameChild)) {
-      return { ok: false, error: `You already have a pending request to admit ${firstName} ${lastName}.` }
-    }
-    if (state.children.some((child) => child.active && isSameChild(child))) {
-      return { ok: false, error: `${firstName} ${lastName} is already enrolled under your account.` }
-    }
-
-    const request = {
-      id: `add-child-${Date.now()}`,
+  async function submitAddChildRequest({ firstName, lastName, dateOfBirth, medication }) {
+    const result = await post('/caretaker/add-child-requests', {
       firstName,
       lastName,
       dateOfBirth,
-      primaryCaretakerId: state.session.id,
-      otherCaretakerIds: [],
       medications: medication ? [medication] : [],
+    })
+    if (result.ok) {
+      await reload(['addChildRequests', 'removeChildRequests'])
+      logActivity(`${actorName} requested to add ${firstName} ${lastName}`)
     }
-
-    dispatch({ type: 'SUBMIT_ADD_CHILD_REQUEST', payload: request })
-    logActivity(`${actorName} requested to add ${firstName} ${lastName}`)
-
-    return { ok: true }
+    return result
   }
 
-  // Checks a new secondary caretaker without saving it, so a page can
-  // confirm the details with the user first. Returns { ok, error }.
+  async function submitRemoveChildRequest(childId) {
+    const child = state.children.find((c) => c.id === childId)
+    const result = await post('/caretaker/remove-child-requests', { childId })
+    if (result.ok) {
+      await reload(['addChildRequests', 'removeChildRequests'])
+      logActivity(`${actorName} requested to remove ${child?.firstName ?? ''} ${child?.lastName ?? ''}`.trim())
+    }
+    return result
+  }
+
+  // Quick check before the confirm dialog; the server checks again on save.
   function validateAuthorizedCaretaker(childId, { firstName, lastName, email, phone, mailingAddress }) {
     const child = state.children.find((item) => item.id === childId)
-
-    if (!child || child.primaryCaretakerId !== state.session.id) {
-      return {
-        ok: false,
-        error: 'Only the primary caretaker can add a caretaker to this child.',
-      }
+    if (!child) {
+      return { ok: false, error: 'Choose one of your children.' }
     }
-
-    const trimmedFirstName = firstName.trim()
-    const trimmedLastName = lastName.trim()
-
-    const nameError =
-      validateName(trimmedFirstName) ||
-      validateName(trimmedLastName)
-
-    if (nameError) {
-      return {
-        ok: false,
-        error: nameError,
-      }
-    }
-
-    const contactError =
+    const error =
+      validateName(firstName) ||
+      validateName(lastName) ||
       validateEmail(email) ||
       validatePhone(phone) ||
       validateAddress(mailingAddress)
-
-    if (contactError) {
-      return {
-        ok: false,
-        error: contactError,
-      }
+    if (error) {
+      return { ok: false, error }
     }
-
-    const alreadyExists = (child.authorizedCaretakers ?? []).some(
-      (caretaker) =>
-        caretaker.firstName.toLowerCase() === trimmedFirstName.toLowerCase() &&
-        caretaker.lastName.toLowerCase() === trimmedLastName.toLowerCase()
+    const already = child.authorizedCaretakers.some(
+      (c) =>
+        c.firstName.toLowerCase() === firstName.trim().toLowerCase() &&
+        c.lastName.toLowerCase() === lastName.trim().toLowerCase()
     )
-
-    if (alreadyExists) {
-      return {
-        ok: false,
-        error: 'This caretaker is already authorized for this child.',
-      }
+    if (already) {
+      return { ok: false, error: 'This caretaker is already authorized for this child.' }
     }
-
     return { ok: true }
   }
 
-  function addAuthorizedCaretaker(childId, information) {
-    const validation = validateAuthorizedCaretaker(childId, information)
-    if (!validation.ok) {
-      return validation
+  async function addAuthorizedCaretaker(childId, information) {
+    const child = state.children.find((c) => c.id === childId)
+    const result = await post(`/caretaker/children/${childId}/authorized-caretakers`, information)
+    if (result.ok) {
+      await reload(['children'])
+      logActivity(
+        `${actorName} added ${result.caretaker.firstName} ${result.caretaker.lastName} as an authorized caretaker for ${child?.firstName} ${child?.lastName}`
+      )
     }
-
-    const child = state.children.find((item) => item.id === childId)
-    const { firstName, lastName, email, phone, mailingAddress } = information
-    const trimmedFirstName = firstName.trim()
-    const trimmedLastName = lastName.trim()
-
-    const caretaker = {
-      id: `authorized-${Date.now()}`,
-      firstName: trimmedFirstName,
-      lastName: trimmedLastName,
-      email: email.trim(),
-      phone: formatPhone(phone),
-      mailingAddress: formatAddress(mailingAddress),
-    }
-
-    dispatch({
-      type: 'ADD_AUTHORIZED_CARETAKER',
-      payload: {
-        childId,
-        caretaker,
-      },
-    })
-
-    logActivity(
-      `${actorName} added ${trimmedFirstName} ${trimmedLastName} as an authorized caretaker for ${child.firstName} ${child.lastName}`
-    )
-
-    return {
-      ok: true,
-      caretaker,
-    }
+    return result
   }
 
-  function removeAuthorizedCaretaker(childId, caretakerId) {
-    const child = state.children.find((item) => item.id === childId)
-    if (!child || child.primaryCaretakerId !== state.session.id) {
-      return { ok: false, error: 'Only the primary caretaker can remove a caretaker from this child.' }
+  async function removeAuthorizedCaretaker(childId, caretakerId) {
+    const child = state.children.find((c) => c.id === childId)
+    const caretaker = child?.authorizedCaretakers.find((c) => c.id === caretakerId)
+    const result = await post(`/caretaker/children/${childId}/authorized-caretakers/${caretakerId}/remove`)
+    if (result.ok) {
+      await reload(['children'])
+      logActivity(
+        `${actorName} removed ${caretaker?.firstName} ${caretaker?.lastName} as a caretaker for ${child?.firstName} ${child?.lastName}`
+      )
     }
-
-    const caretaker = (child.authorizedCaretakers ?? []).find((item) => item.id === caretakerId)
-    if (!caretaker) {
-      return { ok: false, error: 'Caretaker could not be found.' }
-    }
-
-    dispatch({ type: 'REMOVE_AUTHORIZED_CARETAKER', payload: { childId, caretakerId } })
-    logActivity(
-      `${actorName} removed ${caretaker.firstName} ${caretaker.lastName} as a caretaker for ${child.firstName} ${child.lastName}`
-    )
-
-    return { ok: true, caretaker }
+    return { ...result, caretaker }
   }
 
-  function removeSecondaryCaretaker(childId, caretakerId) {
-    const child = state.children.find((item) => item.id === childId)
-    if (!child || child.primaryCaretakerId !== state.session.id) {
-      return { ok: false, error: 'Only the primary caretaker can remove a caretaker from this child.' }
-    }
+  // ---------- Attendance ----------
 
-    dispatch({ type: 'REMOVE_SECONDARY_CARETAKER', payload: { childId, caretakerId } })
-    logActivity(`${actorName} removed a caretaker from ${child.firstName} ${child.lastName}`)
-
-    return { ok: true }
-  }
-
-  function submitRemoveChildRequest(childId) {
-    const child = state.children.find((item) => item.id === childId)
-    if (!child) {
-      return { ok: false, error: 'Child could not be found.' }
-    }
-    if (child.primaryCaretakerId !== state.session.id) {
-      return { ok: false, error: 'Only the primary caretaker can request this child’s removal.' }
-    }
-    if (state.removeChildRequests.some((request) => request.childId === childId)) {
-      return { ok: false, error: 'A removal request for this child is already pending.' }
-    }
-
-    const request = {
-      id: `remove-child-${Date.now()}`,
-      childId,
-      requestedByUserId: state.session.id,
-    }
-
-    dispatch({ type: 'SUBMIT_REMOVE_CHILD_REQUEST', payload: request })
-    logActivity(`${actorName} requested to remove ${child.firstName} ${child.lastName}`)
-
-    return { ok: true }
-  }
-
-  //ATTENDANCE ================================================
-
-  function validateAttendanceInformation(childId, caretakerId) {
-    const child = state.children.find((item) => item.id === childId)
-
-    if (!child) {
-      return {
-        ok: false,
-        error: 'Child could not be found.',
-      }
-    }
-
-    if (!child.active) {
-      return {
-        ok: false,
-        error: 'This child is archived and cannot have attendance recorded.',
-      }
-    }
-
-    const authorizedCaretakerIds = [
-      child.primaryCaretakerId,
-      ...(child.otherCaretakerIds ?? []),
-    ]
-
-    const caretaker =
-      state.users.find(
-        (user) =>
-          user.id === caretakerId &&
-          authorizedCaretakerIds.includes(user.id) &&
-          user.role === 'caretaker' &&
-          user.active
-      ) ?? (child.authorizedCaretakers ?? []).find((item) => item.id === caretakerId)
-
-    if (!caretaker) {
-      return {
-        ok: false,
-        error: 'The person is not an authorized caretaker for this child.',
-      }
-    }
-
-    return {
-      ok: true,
-      child,
-      caretaker,
-    }
-  }
-
-  function recordAttendance(childId, type, caretakerId) {
-    if (type !== 'drop-off' && type !== 'pickup') {
-      return {
-        ok: false,
-        error: 'Invalid attendance type.',
-      }
-    }
-
-    const validation = validateAttendanceInformation(
-      childId,
-      caretakerId
-    )
-
-    if (!validation.ok) {
-      return validation
-    }
-
-    const { child, caretaker } = validation
-
-    const attendanceRecord = {
-      id: `attendance-${Date.now()}`,
-      type,
-      dateTime: new Date().toISOString(),
-
-      childId: child.id,
-      childFirstName: child.firstName,
-      childLastName: child.lastName,
-
-      caretakerId: caretaker.id,
-      caretakerFirstName: caretaker.firstName,
-      caretakerLastName: caretaker.lastName,
-    }
-
-    dispatch({
-      type: 'ADD_ATTENDANCE_RECORD',
-      payload: attendanceRecord,
-    })
-
-    return {
-      ok: true,
-      record: attendanceRecord,
-    }
+  async function recordAttendance(childId, type, caretakerId, medicationsReceived) {
+    const result = await post('/staff/attendance', { childId, type, personId: caretakerId, medicationsReceived })
+    if (result.ok) await reload(['attendanceRecords'])
+    return result
   }
 
   function getChildAttendance(childId) {
     return state.attendanceRecords
       .filter((record) => record.childId === childId)
-      .sort(
-        (a, b) =>
-          new Date(b.dateTime) - new Date(a.dateTime)
-      )
+      .sort((a, b) => b.dateTime.localeCompare(a.dateTime))
   }
 
+  // Times are the center's local time, written YYYY-MM-DDTHH:MM:SS.
   function getAttendanceForDate(date) {
     return state.attendanceRecords
       .filter((record) => record.dateTime.startsWith(date))
-      .sort(
-        (a, b) =>
-          new Date(a.dateTime) - new Date(b.dateTime)
-      )
+      .sort((a, b) => a.dateTime.localeCompare(b.dateTime))
   }
 
-  // PAYMENTS ==================================================
+  // ---------- Payments ----------
 
   function getChildPayments(childId) {
     return state.paymentRecords
       .filter((record) => record.childId === childId)
-      .sort(
-        (a, b) =>
-          new Date(b.dueOn) - new Date(a.dueOn)
-      )
+      .sort((a, b) => b.dueOn.localeCompare(a.dueOn))
   }
 
-  function addPaymentRecord(paymentInformation) {
-    const child = state.children.find(
-      (item) => item.id === paymentInformation.childId
-    )
-
-    if (!child) {
-      return {
-        ok: false,
-        error: 'Child could not be found.',
-      }
-    }
-
-    const caretaker = state.users.find(
-      (user) =>
-        user.id === child.primaryCaretakerId &&
-        user.role === 'caretaker' &&
-        user.active
-    )
-
-    if (!caretaker) {
-      return {
-        ok: false,
-        error: 'The child does not have a valid primary caretaker.',
-      }
-    }
-
-    const amountDue = Number(paymentInformation.amountDue)
-    const amountPaid = Number(paymentInformation.amountPaid)
-
-    if (Number.isNaN(amountDue) || amountDue < 0) {
-      return {
-        ok: false,
-        error: 'Amount due must be a valid non-negative number.',
-      }
-    }
-
-    if (Number.isNaN(amountPaid) || amountPaid < 0) {
-      return {
-        ok: false,
-        error: 'Amount paid must be a valid non-negative number.',
-      }
-    }
-
-    const paymentRecord = {
-      id: `payment-${Date.now()}`,
-
-      childId: child.id,
-      childFirstName: child.firstName,
-      childLastName: child.lastName,
-
-      primaryCaretakerId: caretaker.id,
-      primaryCaretakerFirstName: caretaker.firstName,
-      primaryCaretakerLastName: caretaker.lastName,
-
-      dueOn: paymentInformation.dueOn,
-      amountDue,
-      
-      amountPaid,
-      notes: paymentInformation.notes || '',
-
-      balance: amountDue - amountPaid,
-    }
-
-    dispatch({
-      type: 'ADD_PAYMENT_RECORD',
-      payload: paymentRecord,
-    })
-
-    return {
-      ok: true,
-      record: paymentRecord,
-    }
+  function getChildBalance(childId) {
+    return getChildPayments(childId).reduce((total, record) => total + Math.round(record.balance * 100), 0) / 100
   }
 
-function updatePaymentRecord(paymentInformation) {
-  const existingRecord = state.paymentRecords.find(
-    (record) => record.id === paymentInformation.id
-  )
-
-  if (!existingRecord) {
-    return {
-      ok: false,
-      error: 'Payment record could not be found.',
-    }
+  async function addPaymentRecord({ childId, dueOn, amountDue, notes }) {
+    const result = await post('/staff/payments', { childId, dueOn, amountDue: String(amountDue), notes })
+    if (result.ok) await reload(['paymentRecords'])
+    return result
   }
 
-  const child = state.children.find(
-    (item) => item.id === paymentInformation.childId
-  )
-
-  if (!child) {
-    return {
-      ok: false,
-      error: 'Child could not be found.',
-    }
+  async function updatePaymentRecord({ id, dueOn, amountDue, notes }) {
+    const result = await patch(`/staff/payments/${id}`, { dueOn, amountDue: String(amountDue), notes })
+    if (result.ok) await reload(['paymentRecords'])
+    return result
   }
 
-  const caretaker = state.users.find(
-    (user) =>
-      user.id === child.primaryCaretakerId &&
-      user.role === 'caretaker' &&
-      user.active
-  )
-
-  if (!caretaker) {
-    return {
-      ok: false,
-      error: 'The child does not have a valid primary caretaker.',
+  // Pays toward a child's balance; the server applies it to the oldest bill first.
+  async function makePayment(childId, amount, card) {
+    const child = state.children.find((c) => c.id === childId)
+    const result = await post(`/caretaker/children/${childId}/payments`, { amount: String(amount), card })
+    if (result.ok) {
+      await reload(['paymentRecords'])
+      logActivity(`${actorName} paid $${Number(amount).toFixed(2)} for ${child?.firstName} ${child?.lastName}`)
     }
-  }
-
-  const amountDue = Number(paymentInformation.amountDue)
-  const amountPaid = Number(paymentInformation.amountPaid)
-
-  if (Number.isNaN(amountDue) || amountDue < 0) {
-    return {
-      ok: false,
-      error: 'Amount due must be a valid non-negative number.',
-    }
-  }
-
-  if (Number.isNaN(amountPaid) || amountPaid < 0) {
-    return {
-      ok: false,
-      error: 'Amount paid must be a valid non-negative number.',
-    }
-  }
-
-  const updatedRecord = {
-    id: existingRecord.id,
-
-    childId: child.id,
-    childFirstName: child.firstName,
-    childLastName: child.lastName,
-
-    primaryCaretakerId: caretaker.id,
-    primaryCaretakerFirstName: caretaker.firstName,
-    primaryCaretakerLastName: caretaker.lastName,
-
-    dueOn: paymentInformation.dueOn,
-    amountDue,
-
-    paidOn: paymentInformation.paidOn || null,
-    amountPaid,
-
-    balance: amountDue - amountPaid,
-  }
-
-  dispatch({
-    type: 'UPDATE_PAYMENT_RECORD',
-    payload: updatedRecord,
-  })
-
-  return {
-    ok: true,
-    record: updatedRecord,
-  }
-}
-
-  function makePayment(recordId, amount, card) {
-    const record = state.paymentRecords.find((item) => item.id === recordId)
-    if (!record) {
-      return { ok: false, error: 'Payment record could not be found.' }
-    }
-
-    const child = state.children.find((item) => item.id === record.childId)
-    if (!child || child.primaryCaretakerId !== state.session.id) {
-      return { ok: false, error: 'Only the primary caretaker can make this payment.' }
-    }
-
-    const cardError =
-      validateCardNumber(card.cardNumber) ||
-      validateExpiration(card.expiration) ||
-      validateCVV(card.cvv, card.cardNumber) ||
-      (validateName(card.nameOnCard) ? `Name on card: ${validateName(card.nameOnCard)}` : null)
-    if (cardError) {
-      return { ok: false, error: cardError }
-    }
-
-    const paymentAmount = Number(amount)
-    if (Number.isNaN(paymentAmount) || paymentAmount <= 0 || paymentAmount > record.balance) {
-      return { ok: false, error: 'Enter a payment amount between $0.01 and the remaining balance.' }
-    }
-
-    const updatedRecord = {
-      ...record,
-      amountPaid: record.amountPaid + paymentAmount,
-      balance: record.balance - paymentAmount,
-      paidOn: new Date().toISOString().slice(0, 10),
-    }
-
-    dispatch({ type: 'UPDATE_PAYMENT_RECORD', payload: updatedRecord })
-    logActivity(`${actorName} paid $${paymentAmount.toFixed(2)} for ${child.firstName} ${child.lastName}`)
-
-    return { ok: true, record: updatedRecord }
+    return result
   }
 
   const value = {
-    admin: state.admin,
-    isAuthenticated,
+    ready: state.ready,
+    loaded: state.loaded,
+    isAuthenticated: state.session !== null,
     session: state.session,
     currentAccount,
     pendingLogin: state.pendingLogin,
+    reload,
 
-    // USER MANAGEMENT =====================
     users: state.users,
     addRequests: state.addRequests,
     removeRequests: state.removeRequests,
     updateUser,
     submitAccountRequest,
     approveAddUserRequest,
+    rejectAddUserRequest,
+    requestUserRemoval,
     approveRemoveUserRequest,
-    
-    // CHILD MANAGEMENT =====================
+    rejectRemoveUserRequest,
+
     children: state.children,
     addChildRequests: state.addChildRequests,
     removeChildRequests: state.removeChildRequests,
@@ -1266,27 +443,25 @@ function updatePaymentRecord(paymentInformation) {
     validateAuthorizedCaretaker,
     addAuthorizedCaretaker,
     removeAuthorizedCaretaker,
-    removeSecondaryCaretaker,
     submitRemoveChildRequest,
 
-    //LOGIN=====================================
-    verifyCredentials,
-    beginLogin,
+    login,
+    resendCode,
     verifySecurityCode,
+    cancelLogin,
     logout,
     setNewPassword,
     changePassword,
 
-    // ACTIVITY LOG =====================
     activity: state.activity,
 
-    //ATTENDANCE / PAYMENTS =================
     attendanceRecords: state.attendanceRecords,
     paymentRecords: state.paymentRecords,
     recordAttendance,
     getChildAttendance,
     getAttendanceForDate,
     getChildPayments,
+    getChildBalance,
     addPaymentRecord,
     updatePaymentRecord,
     makePayment,

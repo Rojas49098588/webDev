@@ -1,0 +1,23 @@
+{
+  "name": "smart-children-server",
+  "private": true,
+  "version": "1.0.0",
+  "description": "API server for the Smart Children childcare portal (Express + MySQL)",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "db:reset": "node scripts/reset-db.js",
+    "db:import": "node scripts/import-data.js",
+    "make-key": "node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\""
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "mysql2": "^3.11.5"
+  }
+}

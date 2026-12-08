@@ -4,7 +4,7 @@ import SearchInput from '../components/ui/SearchInput.jsx'
 import './Payments.css'
 
 export default function Payments() {
-  const {children, getChildPayments, addPaymentRecord,} = useApp()
+  const { children, getChildPayments, getChildBalance, addPaymentRecord, updatePaymentRecord } = useApp()
 
   const [selectedChildId, setSelectedChildId] = useState('')
   const [childSearch, setChildSearch] = useState('')
@@ -13,7 +13,14 @@ export default function Payments() {
 
   const [dueOn, setDueOn] = useState('')
   const [amountDue, setAmountDue] = useState('')
-  const [amountPaid, setAmountPaid] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // Editing an existing bill (one at a time).
+  const [editingId, setEditingId] = useState('')
+  const [editDueOn, setEditDueOn] = useState('')
+  const [editAmountDue, setEditAmountDue] = useState('')
+  const [editNotes, setEditNotes] = useState('')
+  const [editError, setEditError] = useState('')
 
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -43,12 +50,39 @@ export default function Payments() {
   function clearForm() {
   setDueOn('')
   setAmountDue('')
-  setAmountPaid('')
   setNotes('')
   setError('')
 }
 
-function handleSubmit(event) {
+function startEdit(record) {
+  setEditingId(record.id)
+  setEditDueOn(record.dueOn)
+  setEditAmountDue(record.amountDue.toFixed(2))
+  setEditNotes(record.notes)
+  setEditError('')
+  setSuccess('')
+}
+
+async function handleSaveEdit(event) {
+  event.preventDefault()
+  setEditError('')
+  setBusy(true)
+  const result = await updatePaymentRecord({
+    id: editingId,
+    dueOn: editDueOn,
+    amountDue: editAmountDue,
+    notes: editNotes.trim(),
+  })
+  setBusy(false)
+  if (!result.ok) {
+    setEditError(result.error)
+    return
+  }
+  setEditingId('')
+  setSuccess('Payment record updated.')
+}
+
+async function handleSubmit(event) {
   event.preventDefault()
 
   setError('')
@@ -64,15 +98,16 @@ function handleSubmit(event) {
     return
   }
 
-  const paymentInformation = {
+  // Payments are made by the caretaker (or recorded from history), so a
+  // new bill always starts unpaid.
+  setBusy(true)
+  const result = await addPaymentRecord({
     childId: selectedChildId,
     dueOn,
-    amountDue: Number(amountDue),
-    amountPaid: Number(amountPaid || 0),
+    amountDue,
     notes: notes.trim(),
-  }
-
-  const result = addPaymentRecord(paymentInformation)
+  })
+  setBusy(false)
 
   if (!result.ok) {
     setError(result.error)
@@ -127,6 +162,7 @@ function handleSubmit(event) {
                   }`}
                   onClick={() => {
                     setSelectedChildId(child.id)
+                    setEditingId('')
                     setError('')
                     setSuccess('')
                   }}
@@ -206,7 +242,7 @@ function handleSubmit(event) {
                 </div>
 
                 <div className="payment-form-actions">
-                    <button type="submit" className="payment-submit">
+                    <button type="submit" className="payment-submit" disabled={busy}>
                     Add Payment
                     </button>
 
@@ -219,7 +255,7 @@ function handleSubmit(event) {
               </h2>
 
               <p>
-                Payment history
+                Payment history · Balance owed ${getChildBalance(selectedChild.id).toFixed(2)}
               </p>
             </div>
           </div>
@@ -232,6 +268,55 @@ function handleSubmit(event) {
             <div className="payments-list">
               {childPayments.map((record) => (
                 <div key={record.id} className="payment-card">
+                  {editingId === record.id ? (
+                    <form onSubmit={handleSaveEdit} className="payment-form">
+                      {editError && (
+                        <div className="payments-error" role="alert">
+                          {editError}
+                        </div>
+                      )}
+                      <div className="payment-field">
+                        <label htmlFor="edit-due-on">Payment due on</label>
+                        <input
+                          id="edit-due-on"
+                          type="date"
+                          value={editDueOn}
+                          onChange={(event) => setEditDueOn(event.target.value)}
+                        />
+                      </div>
+                      <div className="payment-field">
+                        <label htmlFor="edit-amount-due">
+                          Amount due (at least ${record.amountPaid.toFixed(2)}, already paid)
+                        </label>
+                        <input
+                          id="edit-amount-due"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={editAmountDue}
+                          onChange={(event) => setEditAmountDue(event.target.value)}
+                        />
+                      </div>
+                      <div className="payment-field payment-notes-field">
+                        <label htmlFor="edit-notes">Notes</label>
+                        <textarea
+                          id="edit-notes"
+                          rows="2"
+                          value={editNotes}
+                          onChange={(event) => setEditNotes(event.target.value)}
+                        />
+                      </div>
+                      <div className="payment-form-actions">
+                        <button type="submit" className="payment-submit" disabled={busy}>
+                          Save
+                        </button>
+                        <button type="button" className="payment-cancel" onClick={() => setEditingId('')}>
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                  <>
                   <div className="payment-card-main">
                     <div>
                       <span className="payment-label">
@@ -272,6 +357,24 @@ function handleSubmit(event) {
                       </strong>
                     </div>
                   </div>
+                  {record.transactions.length > 0 && (
+                    <ul className="payment-transactions">
+                      {record.transactions.map((t) => (
+                        <li key={t.id}>
+                          ${t.amount.toFixed(2)} on {t.paidAt.slice(0, 10)}
+                          {t.source === 'card' ? ` · card ending ${t.cardLast4}` : ' · recorded from history'}
+                          {t.transactionAmount !== t.amount ? ` (part of a $${t.transactionAmount.toFixed(2)} payment)` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="payment-form-actions">
+                    <button type="button" className="payment-cancel" onClick={() => startEdit(record)}>
+                      Edit
+                    </button>
+                  </div>
+                  </>
+                  )}
                 </div>
               ))}
             </div>

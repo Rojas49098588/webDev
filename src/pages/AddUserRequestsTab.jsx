@@ -19,7 +19,7 @@ function breakAfterAt(email) {
 }
 
 export default function AddUserRequestsTab() {
-  const { addRequests, approveAddUserRequest } = useApp()
+  const { addRequests, approveAddUserRequest, rejectAddUserRequest } = useApp()
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -35,6 +35,29 @@ export default function AddUserRequestsTab() {
     setError('')
     setSuccess('')
     const result = await approveAddUserRequest(requestId)
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    // The temporary password goes only to the new user's email (section 6).
+    setSuccess(`Account created with username ${result.username}. A temporary password was emailed to ${result.email}.`)
+  }
+
+  async function handleDeny(request) {
+    const confirmed = window.confirm(
+      `Are you sure you want to deny ${request.firstName} ${request.lastName}'s account request?`
+    )
+    if (!confirmed) {
+      return
+    }
+    setError('')
+    setSuccess('')
+    const result = await rejectAddUserRequest(request.id)
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    setSuccess(`${request.firstName} ${request.lastName}'s request was denied.`)
   }
 
   return (
@@ -64,12 +87,16 @@ export default function AddUserRequestsTab() {
                 { label: 'Email', value: breakAfterAt(request.email), grow: 1.7 },
                 { label: 'Phone', value: request.phone },
                 { label: 'Address', value: request.mailingAddress || '—', grow: 1.6 },
-                // ...(request.role === 'staff' ? [{ label: 'Group', value: request.groupNumber }] : []),
               ]}
               actions={
-                <Button size="sm" onClick={() => handleApprove(request.id)}>
-                  Approve
-                </Button>
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => handleDeny(request)}>
+                    Deny
+                  </Button>
+                  <Button size="sm" onClick={() => handleApprove(request.id)}>
+                    Approve
+                  </Button>
+                </>
               }
             />
           ))

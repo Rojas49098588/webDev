@@ -8,17 +8,14 @@ import './UserProfilePage.css'
 export default function CaretakerProfilePage() {
   const { id } = useParams()
   const location = useLocation()
-  const { session, children, users } = useApp()
+  const { session, children } = useApp()
 
-  const myChildren = children.filter((child) => child.primaryCaretakerId === session.id)
-
-  const accountCaretaker = myChildren.some((child) => (child.otherCaretakerIds ?? []).includes(id))
-    ? users.find((user) => user.id === id && user.role === 'caretaker')
-    : null
-  const addedCaretaker = myChildren
+  // Only people this caretaker added to one of their own children. The
+  // server sends contact details only for those.
+  const caretaker = children
+    .filter((child) => child.primaryCaretakerId === session.id)
     .flatMap((child) => child.authorizedCaretakers ?? [])
-    .find((item) => item.id === id)
-  const caretaker = accountCaretaker ?? addedCaretaker
+    .find((item) => item.id === id && item.addedBy === session.id)
 
   if (!caretaker) {
     return (
@@ -48,7 +45,6 @@ export default function CaretakerProfilePage() {
             <h1>
               {caretaker.firstName} {caretaker.lastName}
             </h1>
-            {caretaker.username && <span className="profile-meta">@{caretaker.username}</span>}
           </div>
           <Badge variant="violet">Caretaker</Badge>
         </Card>

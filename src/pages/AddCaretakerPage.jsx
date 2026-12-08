@@ -20,11 +20,9 @@ export default function AddCaretakerPage() {
   const {
     session,
     children,
-    users,
     validateAuthorizedCaretaker,
     addAuthorizedCaretaker,
     removeAuthorizedCaretaker,
-    removeSecondaryCaretaker,
   } = useApp()
 
   const myChildren = children.filter(
@@ -42,6 +40,7 @@ export default function AddCaretakerPage() {
   const [success, setSuccess] = useState('')
   const [listError, setListError] = useState('')
   const [listSuccess, setListSuccess] = useState('')
+  const [busy, setBusy] = useState(false)
 
   // ============================================================
   // AUTHORIZED CARETAKERS
@@ -52,30 +51,11 @@ export default function AddCaretakerPage() {
   myChildren.forEach((child) => {
     const childName = `${child.firstName} ${child.lastName}`
 
-    // Caretakers who already have accounts
-    ;(child.otherCaretakerIds ?? []).forEach((caretakerId) => {
-      const caretaker = users.find((user) => user.id === caretakerId)
-
-      if (caretaker && caretaker.active) {
-        authorizedCaretakers.push({
-          id: caretaker.id,
-          firstName: caretaker.firstName,
-          lastName: caretaker.lastName,
-          username: caretaker.username,
-          childId: child.id,
-          childName,
-          hasAccount: true,
-        })
-      }
-    })
-
-    // Caretakers added from this page
     ;(child.authorizedCaretakers ?? []).forEach((caretaker) => {
       authorizedCaretakers.push({
         ...caretaker,
         childId: child.id,
         childName,
-        hasAccount: false,
       })
     })
   })
@@ -104,11 +84,13 @@ export default function AddCaretakerPage() {
     setConfirmingCaretaker(true)
   }
 
-  function handleConfirmAddCaretaker() {
+  async function handleConfirmAddCaretaker() {
     setError('')
     setSuccess('')
 
-    const result = addAuthorizedCaretaker(selectedChildId, form)
+    setBusy(true)
+    const result = await addAuthorizedCaretaker(selectedChildId, form)
+    setBusy(false)
 
     if (!result.ok) {
       setConfirmingCaretaker(false)
@@ -123,7 +105,7 @@ export default function AddCaretakerPage() {
     setConfirmingCaretaker(false)
   }
 
-  function handleRemoveCaretaker(caretaker) {
+  async function handleRemoveCaretaker(caretaker) {
     setListError('')
     setListSuccess('')
 
@@ -134,9 +116,7 @@ export default function AddCaretakerPage() {
       return
     }
 
-    const result = caretaker.hasAccount
-      ? removeSecondaryCaretaker(caretaker.childId, caretaker.id)
-      : removeAuthorizedCaretaker(caretaker.childId, caretaker.id)
+    const result = await removeAuthorizedCaretaker(caretaker.childId, caretaker.id)
 
     if (!result.ok) {
       setListError(result.error)
@@ -207,7 +187,6 @@ export default function AddCaretakerPage() {
 
                   <span>
                     Authorized for {caretaker.childName}
-                    {caretaker.hasAccount ? ` · @${caretaker.username}` : ''}
                   </span>
                 </div>
 
@@ -391,7 +370,7 @@ export default function AddCaretakerPage() {
                 Cancel
               </Button>
 
-              <Button onClick={handleConfirmAddCaretaker}>
+              <Button onClick={handleConfirmAddCaretaker} disabled={busy}>
                 Confirm and add
               </Button>
             </div>

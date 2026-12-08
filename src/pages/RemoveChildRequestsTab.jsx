@@ -4,15 +4,11 @@ import DataRow from '../components/ui/DataRow.jsx'
 import Button from '../components/ui/Button.jsx'
 
 export default function RemoveChildRequestsTab() {
-const {children, users, removeChildRequests, approveRemoveChildRequest, denyRemoveChildRequest,} = useApp()  
-const [error, setError] = useState('')
+  const { removeChildRequests, approveRemoveChildRequest, denyRemoveChildRequest } = useApp()
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
-  function resolveUserName(userId) {
-    const user = users.find((item) => item.id === userId)
-    return user ? `${user.firstName} ${user.lastName}` : 'Unknown user'
-  }
-
-  function handleApprove(requestId) {
+  async function handleApprove(requestId) {
     const confirmed = window.confirm(
     'Are you sure you want to remove this child? This action cannot be undone.'
     )
@@ -21,13 +17,16 @@ const [error, setError] = useState('')
       return
     }
     setError('')
-    const result = approveRemoveChildRequest(requestId)
+    setSuccess('')
+    const result = await approveRemoveChildRequest(requestId)
     if (!result.ok) {
       setError(result.error)
+      return
     }
+    setSuccess('The child was removed. Their records are kept for auditing.')
   }
 
-  function handleDeny(requestId) {
+  async function handleDeny(requestId) {
     const confirmed = window.confirm(
       'Are you sure you want to deny this removal request?'
     )
@@ -37,12 +36,15 @@ const [error, setError] = useState('')
     }
 
     setError('')
+    setSuccess('')
 
-    const result = denyRemoveChildRequest(requestId)
+    const result = await denyRemoveChildRequest(requestId)
 
     if (!result.ok) {
       setError(result.error)
+      return
     }
+    setSuccess('The removal request was denied.')
   }
 
   return (
@@ -52,23 +54,27 @@ const [error, setError] = useState('')
           {error}
         </div>
       )}
+      {success && (
+        <div className="request-success" role="status">
+          {success}
+        </div>
+      )}
 
       <div className="child-list">
         {removeChildRequests.length === 0 ? (
           <p className="no-results">No pending remove requests.</p>
         ) : (
           removeChildRequests.map((request) => {
-            const child = children.find((item) => item.id === request.childId)
-            if (!child) {
-              return null
-            }
             return (
               <DataRow
                 key={request.id}
                 warn
-                firstName={child.firstName}
-                lastName={child.lastName}
-                fields={[{ label: 'Requested by', value: resolveUserName(request.requestedByUserId) }]}
+                firstName={request.childFirstName}
+                lastName={request.childLastName}
+                fields={[
+                  { label: 'Requested by', value: request.requestedByName },
+                  ...(request.fromPrimaryCaretaker ? [] : [{ label: 'Note', value: 'Not the primary caretaker' }]),
+                ]}
                 actions={
                     <>
                       <Button

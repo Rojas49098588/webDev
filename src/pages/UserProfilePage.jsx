@@ -12,7 +12,7 @@ import './UserProfilePage.css'
 export default function UserProfilePage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { users, updateUser } = useApp()
+  const { users, removeRequests, updateUser, requestUserRemoval } = useApp()
 
   const user = users.find((item) => item.id === id)
 
@@ -41,8 +41,8 @@ export default function UserProfilePage() {
     setEditing(true)
   }
 
-  function handleSave() {
-    const result = updateUser(user.id, { email, phone, mailingAddress })
+  async function handleSave() {
+    const result = await updateUser(user.id, { email, phone, mailingAddress })
     if (!result.ok) {
       setError(result.error)
       return
@@ -50,6 +50,23 @@ export default function UserProfilePage() {
     setError('')
     setSuccess('Contact information updated.')
     setEditing(false)
+  }
+
+  const removalPending = removeRequests.some((request) => request.userId === user.id)
+
+  async function handleRemove() {
+    const confirmed = window.confirm(
+      `Are you sure you want to remove ${user.firstName} ${user.lastName}? This adds them to the remove-requests queue for review.`
+    )
+    if (!confirmed) {
+      return
+    }
+    const result = await requestUserRemoval(user.id)
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    navigate('/admin/users?tab=remove-requests')
   }
 
   function handleCancel() {
@@ -171,9 +188,17 @@ export default function UserProfilePage() {
 
           <Card>
             <h2>Actions</h2>
-            <Button variant="danger" onClick={() => navigate('/admin/users?tab=remove-requests')}>
-              Remove user
-            </Button>
+            {!user.active ? (
+              <p className="no-results">This account is archived.</p>
+            ) : removalPending ? (
+              <Button variant="ghost" onClick={() => navigate('/admin/users?tab=remove-requests')}>
+                Removal request pending
+              </Button>
+            ) : (
+              <Button variant="danger" onClick={handleRemove}>
+                Remove user
+              </Button>
+            )}
           </Card>
         </div>
       </div>

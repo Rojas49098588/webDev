@@ -4,15 +4,11 @@ import DataRow from '../components/ui/DataRow.jsx'
 import Button from '../components/ui/Button.jsx'
 
 export default function AddChildRequestsTab() {
-  const {addChildRequests, users, approveAddChildRequest, denyAddChildRequest,} = useApp()
+  const { addChildRequests, approveAddChildRequest, denyAddChildRequest } = useApp()
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
-  function resolveCaretakerName(userId) {
-    const caretaker = users.find((user) => user.id === userId)
-    return caretaker ? `${caretaker.firstName} ${caretaker.lastName}` : 'Unknown caretaker'
-  }
-
-  function handleApprove(requestId) {
+  async function handleApprove(requestId) {
     const confirmed = window.confirm(
       'Are you sure you want to add this child?'
     )
@@ -22,13 +18,16 @@ export default function AddChildRequestsTab() {
     }
 
     setError('')
-    const result = approveAddChildRequest(requestId)
+    setSuccess('')
+    const result = await approveAddChildRequest(requestId)
     if (!result.ok) {
       setError(result.error)
+      return
     }
+    setSuccess(`${result.child.firstName} ${result.child.lastName} was admitted.`)
   }
 
-  function handleDeny(requestId) {
+  async function handleDeny(requestId) {
     const confirmed = window.confirm(
       'Are you sure you want to deny this add request?'
     )
@@ -38,12 +37,15 @@ export default function AddChildRequestsTab() {
     }
 
     setError('')
+    setSuccess('')
 
-    const result = denyAddChildRequest(requestId)
+    const result = await denyAddChildRequest(requestId)
 
     if (!result.ok) {
       setError(result.error)
+      return
     }
+    setSuccess('The add request was denied.')
   }
 
   return (
@@ -51,6 +53,11 @@ export default function AddChildRequestsTab() {
       {error && (
         <div className="request-error" role="alert">
           {error}
+        </div>
+      )}
+      {success && (
+        <div className="request-success" role="status">
+          {success}
         </div>
       )}
 
@@ -65,7 +72,11 @@ export default function AddChildRequestsTab() {
               lastName={request.lastName}
               fields={[
                 { label: 'Date of birth', value: request.dateOfBirth },
-                { label: 'Primary caretaker', value: resolveCaretakerName(request.primaryCaretakerId) },
+                { label: 'Primary caretaker', value: request.primaryCaretakerName },
+                {
+                  label: 'Medications',
+                  value: request.medications.length ? request.medications.map((m) => m.name).join(', ') : 'None',
+                },
               ]}
               actions={
                 <>

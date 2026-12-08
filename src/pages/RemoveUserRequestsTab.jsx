@@ -4,11 +4,26 @@ import DataRow from '../components/ui/DataRow.jsx'
 import Button from '../components/ui/Button.jsx'
 
 export default function RemoveUserRequestsTab() {
-  const { users, removeRequests, approveRemoveUserRequest } = useApp()
+  const { users, removeRequests, approveRemoveUserRequest, rejectRemoveUserRequest } = useApp()
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  function handleApprove(requestId) {
+  async function handleDeny(requestId) {
+    const confirmed = window.confirm('Are you sure you want to deny this removal request?')
+    if (!confirmed) {
+      return
+    }
+    setError('')
+    setSuccess('')
+    const result = await rejectRemoveUserRequest(requestId)
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    setSuccess('Removal request denied.')
+  }
+
+  async function handleApprove(requestId) {
     const confirmed = window.confirm(
       'Are you sure you want to archive this user? This action cannot be undone.'
     )
@@ -20,7 +35,7 @@ export default function RemoveUserRequestsTab() {
     setError('')
     setSuccess('')
 
-    const result = approveRemoveUserRequest(requestId)
+    const result = await approveRemoveUserRequest(requestId)
 
     if (!result.ok) {
       setError(result.error)
@@ -52,7 +67,7 @@ export default function RemoveUserRequestsTab() {
             if (!user) {
               return null
             }
-            const hasConnectedChildren = user.connectedChildren && user.connectedChildren.length > 0
+            const hasConnectedChildren = user.activeChildCount > 0
             return (
               <DataRow
                 key={request.id}
@@ -62,12 +77,19 @@ export default function RemoveUserRequestsTab() {
                 secondary={`@${user.username}`}
                 fields={[
                   { label: 'Role', value: user.role === 'staff' ? 'Staff' : 'Caretaker' },
-                  ...(hasConnectedChildren ? [{ label: 'Note', value: 'Still has a connected child' }] : []),
+                  ...(hasConnectedChildren
+                    ? [{ label: 'Note', value: 'Primary caretaker of an enrolled child; remove the child first' }]
+                    : []),
                 ]}
                 actions={
-                  <Button size="sm" variant="ghost" onClick={() => handleApprove(request.id)}>
-                    Archive user
-                  </Button>
+                  <>
+                    <Button size="sm" variant="ghost" onClick={() => handleDeny(request.id)}>
+                      Deny
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => handleApprove(request.id)}>
+                      Archive user
+                    </Button>
+                  </>
                 }
               />
             )

@@ -24,7 +24,6 @@ export default function ChildProfilePage() {
     children,
     users,
     removeChildRequests,
-    removeSecondaryCaretaker,
     removeAuthorizedCaretaker,
     submitRemoveChildRequest,
   } = useApp()
@@ -40,7 +39,9 @@ export default function ChildProfilePage() {
   const childrenListLabel = session.role === 'caretaker' ? 'My Children' : 'Children'
 
   const isCaretakerOwner = session.role === 'caretaker' && child?.primaryCaretakerId === session.id
-  const hasPendingRemovalRequest = removeChildRequests.some((request) => request.childId === id)
+  const hasPendingRemovalRequest = removeChildRequests.some(
+    (request) => request.childId === id && (request.status ?? 'pending') === 'pending'
+  )
 
   if (!child || (session.role === 'caretaker' && !isCaretakerOwner)) {
     return (
@@ -52,15 +53,9 @@ export default function ChildProfilePage() {
   }
 
   const primaryCaretaker = users.find((user) => user.id === child.primaryCaretakerId)
-  const otherCaretakers = [
-    ...(child.otherCaretakerIds ?? [])
-      .map((caretakerId) => users.find((user) => user.id === caretakerId))
-      .filter((caretaker) => caretaker && caretaker.role === 'caretaker' && caretaker.active)
-      .map((caretaker) => ({ ...caretaker, hasAccount: true })),
-    ...(child.authorizedCaretakers ?? []).map((caretaker) => ({ ...caretaker, hasAccount: false })),
-  ]
+  const otherCaretakers = child.authorizedCaretakers ?? []
 
-  function handleRemoveCaretaker(caretaker) {
+  async function handleRemoveCaretaker(caretaker) {
     const confirmed = window.confirm(
       `Are you sure you want to remove ${caretaker.firstName} ${caretaker.lastName} as a caretaker for ${child.firstName} ${child.lastName}?`
     )
@@ -69,9 +64,7 @@ export default function ChildProfilePage() {
     }
     setCaretakerError('')
     setCaretakerSuccess('')
-    const result = caretaker.hasAccount
-      ? removeSecondaryCaretaker(child.id, caretaker.id)
-      : removeAuthorizedCaretaker(child.id, caretaker.id)
+    const result = await removeAuthorizedCaretaker(child.id, caretaker.id)
     if (!result.ok) {
       setCaretakerError(result.error)
       return
@@ -79,7 +72,7 @@ export default function ChildProfilePage() {
     setCaretakerSuccess(`${caretaker.firstName} ${caretaker.lastName} was removed as a caretaker.`)
   }
 
-  function handleRequestRemoveChild() {
+  async function handleRequestRemoveChild() {
     const confirmed = window.confirm(
       'Request to remove this child? A staff member will review this request.'
     )
@@ -88,7 +81,7 @@ export default function ChildProfilePage() {
     }
     setRemoveChildError('')
     setRemoveChildSuccess('')
-    const result = submitRemoveChildRequest(child.id)
+    const result = await submitRemoveChildRequest(child.id)
     if (!result.ok) {
       setRemoveChildError(result.error)
       return
@@ -217,9 +210,7 @@ export default function ChildProfilePage() {
                         {caretaker.firstName} {caretaker.lastName}
                       </strong>
                     )}
-                    <span>
-                      Authorized caretaker{caretaker.hasAccount ? ` · @${caretaker.username}` : ''}
-                    </span>
+                    <span>Authorized caretaker</span>
                   </div>
 
                   {isCaretakerOwner && (
