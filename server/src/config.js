@@ -17,6 +17,7 @@ if (!/^[0-9a-f]{64}$/i.test(dataKeyHex)) {
 export const config = {
   port: Number(process.env.PORT || 3001),
   production: process.env.NODE_ENV === 'production',
+  resendApiKey: required('RESEND_API_KEY'),
   db: {
     host: process.env.DB_HOST || 'localhost',
     port: Number(process.env.DB_PORT || 3306),

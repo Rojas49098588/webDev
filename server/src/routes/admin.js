@@ -184,7 +184,7 @@ router.post(
 
     // The temporary password goes only to the new user's email; it is never
     // sent to the admin's screen (section 6).
-    sendNewAccount(created.email, created.username, temporaryPassword)
+    await sendNewAccount(created.email, created.username, temporaryPassword)
     res.json({ ok: true, username: created.username, email: created.email })
   })
 )

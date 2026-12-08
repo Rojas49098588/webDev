@@ -79,7 +79,7 @@ router.post(
     clearFailures(username)
 
     const account = await loadAccount(username)
-    sendSecurityCode(account.email, startSecondStep(username))
+    await sendSecurityCode(account.email, startSecondStep(username))
     res.json({ ok: true, maskedEmail: maskEmail(account.email) })
   })
 )
@@ -92,7 +92,7 @@ router.post(
       throw new HttpError(401, 'Sign in with your username and password again.')
     }
     const account = await loadAccount(username)
-    sendSecurityCode(account.email, startSecondStep(username))
+    await sendSecurityCode(account.email, startSecondStep(username))
     res.json({ ok: true })
   })
 )

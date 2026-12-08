@@ -10,7 +10,7 @@ You need Node 20+ and MySQL 8 running on your machine.
 npm install                 # website
 cd server
 npm install                 # API
-cp .env.example .env        # then fill in DB_USER, DB_PASSWORD and DATA_KEY
+cp .env.example .env        # then fill in DB_USER, DB_PASSWORD, DATA_KEY and RESEND_API_KEY
 npm run make-key            # prints a DATA_KEY to paste into .env
 npm run db:reset            # creates the smart_children database with demo data
 ```
