@@ -27,6 +27,7 @@ import {
   normalizePhone,
   validateAddress,
   validatePassword,
+  validateEmail,
   ageOn,
 } from '../src/validation.js'
 import { toCents, fromCents } from '../src/db.js'
@@ -46,6 +47,18 @@ if (passwordError) {
   console.error(`Set IMPORT_TEMP_PASSWORD in server/.env first. ${passwordError}`)
   process.exit(1)
 }
+
+// Optional: one real inbox for every imported account (IMPORT_EMAIL_INBOX in
+// server/.env). Each account gets inbox+first.last@domain, which Gmail and
+// most providers deliver to that inbox while keeping every address unique.
+// Left empty, accounts get first.last@example.com, which reaches no one.
+const emailInbox = (process.env.IMPORT_EMAIL_INBOX ?? '').trim().toLowerCase()
+if (emailInbox && (validateEmail(emailInbox) || emailInbox.includes('+'))) {
+  console.error('IMPORT_EMAIL_INBOX in server/.env must be one plain email address (no "+"), or empty.')
+  process.exit(1)
+}
+const [inboxUser, inboxDomain] = emailInbox.split('@')
+const makeEmail = (base) => (emailInbox ? `${inboxUser}+${base}@${inboxDomain}` : `${base}@example.com`)
 
 // ---------- Report ----------
 
@@ -173,20 +186,21 @@ try {
     }
 
     // The test data has no email addresses, but every account needs one for
-    // the sign-in code. example.com is reserved for examples, so nothing is
-    // ever sent to a real person.
+    // the sign-in code. By default they use example.com, which is reserved for
+    // examples, so nothing reaches a real person; IMPORT_EMAIL_INBOX sends
+    // them all to one tester's inbox instead (see makeEmail).
     // Same name and phone as an existing account: this file was imported before.
     const sameName = await run('SELECT phone_enc FROM users WHERE first_name = ? AND last_name = ?', [firstName, lastName])
     if (sameName.some((u) => decrypt(u.phone_enc) === normalizePhone(phone))) {
       throw new Error(`${name} is already in the database. This data looks imported already; run "npm run db:reset" first.`)
     }
     const emailBase = `${firstName}.${lastName}`.toLowerCase().replace(/[^a-z.]/g, '')
-    let email = `${emailBase}@example.com`
+    let email = makeEmail(emailBase)
     for (let n = 2; (await run('SELECT 1 FROM users WHERE email_lookup = ?', [lookupHash(email)])).length; n++) {
-      email = `${emailBase}${n}@example.com`
+      email = makeEmail(`${emailBase}${n}`)
     }
-    if (!email.startsWith(`${emailBase}@`)) {
-      report.notes.push(`${where}: another account already uses ${emailBase}@example.com, so this one got ${email}.`)
+    if (email !== makeEmail(emailBase)) {
+      report.notes.push(`${where}: another account already uses ${makeEmail(emailBase)}, so this one got ${email}.`)
     }
 
     const username = await uniqueUsername(firstName, lastName)
@@ -211,7 +225,7 @@ try {
   for (const { number, values } of rows('CareTakers', 1)) {
     await addAccount('caretaker', 'CareTakers', number, values[0], values[1], values[2], values[3])
   }
-  report.notes.push('The test data has no email addresses. Each account got first.last@example.com.')
+  report.notes.push(`The test data has no email addresses. Each account got ${makeEmail('first.last')}.`)
 
   // ---------- Children ----------
   const children = new Map() // "First Last" -> { childId, primary }
