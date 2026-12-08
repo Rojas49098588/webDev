@@ -162,7 +162,9 @@ export default function CaretakerPaymentsPage() {
               <button
                 key={child.id}
                 type="button"
-                className={`payment-child-result ${selectedChildId === child.id ? 'selected' : ''}`}
+                className={`payment-child-result ${selectedChildId === child.id ? 'selected' : ''} ${
+                  child.active ? '' : 'archived'
+                }`}
                 onClick={() => selectChild(child.id)}
               >
                 <strong>

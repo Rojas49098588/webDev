@@ -42,11 +42,13 @@ function reducer(state, action) {
     case 'SIGNED_IN':
       return {
         ...state,
+        ...EMPTY_DATA,
         ready: true,
         loaded: false,
         pendingLogin: null,
         account: action.payload,
         session: { role: action.payload.role, id: action.payload.id },
+        activity: [],
       }
     case 'ACCOUNT':
       return { ...state, account: { ...state.account, ...action.payload } }

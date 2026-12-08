@@ -251,6 +251,9 @@ export default function Attendance() {
                   <tr key={record.id}>
                     <td>
                       {record.childFirstName} {record.childLastName}
+                      {children.find((child) => child.id === record.childId)?.active === false && (
+                        <span className="attendance-archived-badge">Archived</span>
+                      )}
                     </td>
 
                     <td>

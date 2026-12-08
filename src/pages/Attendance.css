@@ -210,6 +210,18 @@
   font-size: 13.5px;
 }
 
+.attendance-archived-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
 .attendance-table th:nth-child(1),
 .attendance-table td:nth-child(1) {
   width: 25%;

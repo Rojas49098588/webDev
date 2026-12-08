@@ -156,10 +156,8 @@ async function handleSubmit(event) {
                   key={child.id}
                   type="button"
                   className={`payment-child-result ${
-                    selectedChildId === child.id
-                      ? 'selected'
-                      : ''
-                  }`}
+                    selectedChildId === child.id ? 'selected' : ''
+                  } ${child.active ? '' : 'archived'}`}
                   onClick={() => {
                     setSelectedChildId(child.id)
                     setEditingId('')
@@ -169,6 +167,7 @@ async function handleSubmit(event) {
                 >
                   <strong>
                     {child.firstName} {child.lastName}
+                    {!child.active && <span className="archived-child-badge">Archived</span>}
                   </strong>
 
                   <span>

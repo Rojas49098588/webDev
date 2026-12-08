@@ -86,11 +86,12 @@ export default function AttendanceRecords() {
                 type="button"
                 className={`attendance-child-result ${
                   selectedChildId === child.id ? 'selected' : ''
-                }`}
+                } ${child.active ? '' : 'archived'}`}
                 onClick={() => setSelectedChildId(child.id)}
               >
                 <strong>
                   {child.firstName} {child.lastName}
+                  {!child.active && <span className="attendance-archived-badge">Archived</span>}
                 </strong>
 
                 <span>
