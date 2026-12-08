@@ -20,7 +20,8 @@ export default function CaretakerAttendancePage() {
       child.primaryCaretakerId === session.id
   )
 
-  const filteredChildren = myChildren.filter((child) => matchesChildSearch(child, search))
+  const searchText = search.trim()
+  const filteredChildren = myChildren.filter((child) => matchesChildSearch(child, searchText))
 
   const selectedChild = myChildren.find(
     (child) => child.id === selectedChildId
@@ -65,32 +66,37 @@ export default function CaretakerAttendancePage() {
           />
         </div>
 
-        <div className="attendance-child-results">
-          {filteredChildren.length === 0 ? (
-            <p className="attendance-records-empty">
-              No children match your search.
-            </p>
-          ) : (
-            filteredChildren.map((child) => (
-              <button
-                key={child.id}
-                type="button"
-                className={`attendance-child-result ${
-                  selectedChildId === child.id ? 'selected' : ''
-                }`}
-                onClick={() => setSelectedChildId(child.id)}
-              >
-                <strong>
-                  {child.firstName} {child.lastName}
-                </strong>
+        {!selectedChild && (
+          <div className="attendance-child-results">
+            {filteredChildren.length === 0 ? (
+              <p className="attendance-records-empty">
+                No children match your search.
+              </p>
+            ) : (
+              filteredChildren.map((child) => (
+                <button
+                  key={child.id}
+                  type="button"
+                  className={`attendance-child-result ${
+                    selectedChildId === child.id ? 'selected' : ''
+                  }`}
+                  onClick={() => {
+                    setSelectedChildId(child.id)
+                    setSearch(`${child.firstName} ${child.lastName}`)
+                  }}
+                >
+                  <strong>
+                    {child.firstName} {child.lastName}
+                  </strong>
 
-                <span>
-                  Date of birth: {child.dateOfBirth}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
+                  <span>
+                    Date of birth: {child.dateOfBirth}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </section>
 
       {selectedChild && (

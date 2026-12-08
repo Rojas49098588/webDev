@@ -54,7 +54,8 @@ export default function CaretakerPaymentsPage() {
   }
   const archivedChildren = [...archivedChildrenById.values()].filter((child) => child.balanceCents > 0)
   const myChildren = [...activeChildren, ...archivedChildren]
-  const filteredChildren = myChildren.filter((child) => matchesChildSearch(child, search))
+  const searchText = search.trim()
+  const filteredChildren = myChildren.filter((child) => matchesChildSearch(child, searchText))
   const selectedChild = myChildren.find((child) => child.id === selectedChildId)
 
   const cardBrand = getCardBrand(cardNumber)
@@ -154,30 +155,35 @@ export default function CaretakerPaymentsPage() {
           />
         </div>
 
-        <div className="payment-child-results">
-          {filteredChildren.length === 0 ? (
-            <p className="no-results">No children match your search.</p>
-          ) : (
-            filteredChildren.map((child) => (
-              <button
-                key={child.id}
-                type="button"
-                className={`payment-child-result ${selectedChildId === child.id ? 'selected' : ''} ${
-                  child.active ? '' : 'archived'
-                }`}
-                onClick={() => selectChild(child.id)}
-              >
-                <strong>
-                  {child.firstName} {child.lastName}
-                </strong>
-                <span>
-                  {child.active ? '' : 'Archived · '}
-                  Balance: ${getChildBalance(child.id).toFixed(2)}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
+        {!selectedChild && (
+          <div className="payment-child-results">
+            {filteredChildren.length === 0 ? (
+              <p className="no-results">No children match your search.</p>
+            ) : (
+              filteredChildren.map((child) => (
+                <button
+                  key={child.id}
+                  type="button"
+                  className={`payment-child-result ${selectedChildId === child.id ? 'selected' : ''} ${
+                    child.active ? '' : 'archived'
+                  }`}
+                  onClick={() => {
+                    selectChild(child.id)
+                    setSearch(`${child.firstName} ${child.lastName}`)
+                  }}
+                >
+                  <strong>
+                    {child.firstName} {child.lastName}
+                  </strong>
+                  <span>
+                    {child.active ? '' : 'Archived · '}
+                    Balance: ${getChildBalance(child.id).toFixed(2)}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </section>
 
       {selectedChild && (

@@ -31,17 +31,12 @@ export default function Payments() {
 
   const searchText = childSearch.toLowerCase().trim()
 
-  const filteredChildren = children.filter((child) => {
-    if (!searchText) {
-      return true
-    }
-
-    return (
-      child.firstName.toLowerCase().includes(searchText) ||
-      child.lastName.toLowerCase().includes(searchText) ||
-      child.dateOfBirth.includes(searchText)
-    )
-  })
+  const filteredChildren = children.filter((child) =>
+    !searchText ||
+    child.firstName.toLowerCase().includes(searchText) ||
+    child.lastName.toLowerCase().includes(searchText) ||
+    child.dateOfBirth.includes(searchText)
+  )
 
   const childPayments = selectedChildId
     ? getChildPayments(selectedChildId)
@@ -139,44 +134,53 @@ async function handleSubmit(event) {
             <SearchInput
               id="payment-child-search"
               value={childSearch}
-              onChange={setChildSearch}
+              onChange={(value) => {
+                setChildSearch(value)
+                if (!value.trim()) {
+                  setSelectedChildId('')
+                  setEditingId('')
+                }
+              }}
               placeholder="Search by first name, last name, or date of birth"
               label="Search children"
             />
           </div>
 
-          <div className="payment-child-results">
-            {filteredChildren.length === 0 ? (
-              <p className="payments-empty">
-                No children match your search.
-              </p>
-            ) : (
-              filteredChildren.map((child) => (
-                <button
-                  key={child.id}
-                  type="button"
-                  className={`payment-child-result ${
-                    selectedChildId === child.id ? 'selected' : ''
-                  } ${child.active ? '' : 'archived'}`}
-                  onClick={() => {
-                    setSelectedChildId(child.id)
-                    setEditingId('')
-                    setError('')
-                    setSuccess('')
-                  }}
-                >
-                  <strong>
-                    {child.firstName} {child.lastName}
-                    {!child.active && <span className="archived-child-badge">Archived</span>}
-                  </strong>
+          {!selectedChild && (
+            <div className="payment-child-results">
+              {filteredChildren.length === 0 ? (
+                <p className="payments-empty">
+                  No children match your search.
+                </p>
+              ) : (
+                filteredChildren.map((child) => (
+                  <button
+                    key={child.id}
+                    type="button"
+                    className={`payment-child-result ${
+                      selectedChildId === child.id ? 'selected' : ''
+                    } ${child.active ? '' : 'archived'}`}
+                    onClick={() => {
+                      setSelectedChildId(child.id)
+                      setChildSearch(`${child.firstName} ${child.lastName}`)
+                      setEditingId('')
+                      setError('')
+                      setSuccess('')
+                    }}
+                  >
+                    <strong>
+                      {child.firstName} {child.lastName}
+                      {!child.active && <span className="archived-child-badge">Archived</span>}
+                    </strong>
 
-                  <span>
-                    Date of birth: {child.dateOfBirth}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
+                    <span>
+                      Date of birth: {child.dateOfBirth}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
         </section>
 
       {selectedChild && (

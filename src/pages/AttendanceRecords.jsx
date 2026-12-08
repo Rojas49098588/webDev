@@ -19,17 +19,12 @@ export default function AttendanceRecords() {
 
   const searchText = childSearch.toLowerCase().trim()
 
-  const filteredChildren = children.filter((child) => {
-    if (!searchText) {
-      return true
-    }
-
-    return (
-      child.firstName.toLowerCase().includes(searchText) ||
-      child.lastName.toLowerCase().includes(searchText) ||
-      child.dateOfBirth.includes(searchText)
-    )
-  })
+  const filteredChildren = children.filter((child) =>
+    !searchText ||
+    child.firstName.toLowerCase().includes(searchText) ||
+    child.lastName.toLowerCase().includes(searchText) ||
+    child.dateOfBirth.includes(searchText)
+  )
 
   const childAttendance = selectedChildId
     ? getChildAttendance(selectedChildId)
@@ -74,33 +69,38 @@ export default function AttendanceRecords() {
           />
         </div>
 
-        <div className="attendance-child-results">
-          {filteredChildren.length === 0 ? (
-            <p className="attendance-records-empty">
-              No children match your search.
-            </p>
-          ) : (
-            filteredChildren.map((child) => (
-              <button
-                key={child.id}
-                type="button"
-                className={`attendance-child-result ${
-                  selectedChildId === child.id ? 'selected' : ''
-                } ${child.active ? '' : 'archived'}`}
-                onClick={() => setSelectedChildId(child.id)}
-              >
-                <strong>
-                  {child.firstName} {child.lastName}
-                  {!child.active && <span className="attendance-archived-badge">Archived</span>}
-                </strong>
+        {!selectedChild && (
+          <div className="attendance-child-results">
+            {filteredChildren.length === 0 ? (
+              <p className="attendance-records-empty">
+                No children match your search.
+              </p>
+            ) : (
+              filteredChildren.map((child) => (
+                <button
+                  key={child.id}
+                  type="button"
+                  className={`attendance-child-result ${
+                    selectedChildId === child.id ? 'selected' : ''
+                  } ${child.active ? '' : 'archived'}`}
+                  onClick={() => {
+                    setSelectedChildId(child.id)
+                    setChildSearch(`${child.firstName} ${child.lastName}`)
+                  }}
+                >
+                  <strong>
+                    {child.firstName} {child.lastName}
+                    {!child.active && <span className="attendance-archived-badge">Archived</span>}
+                  </strong>
 
-                <span>
-                  Date of birth: {child.dateOfBirth}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
+                  <span>
+                    Date of birth: {child.dateOfBirth}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
       </section>
 
       {selectedChild && (

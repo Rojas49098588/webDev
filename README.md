@@ -12,11 +12,16 @@ cd server
 npm install                 # API
 cp .env.example .env        # then fill in DB_USER, DB_PASSWORD, DATA_KEY and RESEND_API_KEY
 npm run make-key            # prints a DATA_KEY to paste into .env
-npm run db:reset            # creates the smart_children database with demo data
+npm run db:reset            # creates the smart_children database with admin only
 ```
 
-`db:reset` erases everything in `DB_NAME` and loads the demo accounts. Use
-`npm run db:reset -- --empty` for the admin account only.
+`db:reset` erases everything in `DB_NAME` and creates only the admin account.
+Add `--empty` to load the demo accounts and full fixture (children, account
+requests, child requests, attendance, and payments) for testing:
+
+```bash
+npm run db:reset -- --empty
+```
 
 To load the class test data on top of the demo data, set
 `IMPORT_TEMP_PASSWORD` in `server/.env` and run:
@@ -25,12 +30,13 @@ To load the class test data on top of the demo data, set
 npm run db:import -- "../../TestData.xlsx"
 # add --include-under-2 to also load the four children who are under 2
 ```
+*Note- if you're gabby, do: npm run db:import -- "..\TestData.xlsx"
 
 It writes `server/import-report.txt` with every fix it made and the
 usernames it created. Imported accounts sign in with `IMPORT_TEMP_PASSWORD`
 and must change it.
 
-<!-- Resend: To send all of the app's email to one tester, set `TEST_EMAIL` in
+<!-- Resend:To send all of the app's email to one tester, set `TEST_EMAIL` in
 `server/.env` before running `db:reset` and `db:import`: every account,
 authorized caretaker and account request they create gets that one address.
 Accounts may share an email address; everyone signs in with a username. -->
@@ -50,7 +56,7 @@ printed in the API terminal instead of being emailed.
 To run both as one site: `npm run build`, then `cd server && npm start`, and
 open http://localhost:3001.
 
-## Demo accounts
+## Demo accounts (`--empty` only)
 
 All of them must choose a new password at first sign-in.
 
