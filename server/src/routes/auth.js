@@ -190,13 +190,15 @@ router.post(
 
     const email = str(body.email)
     const emailLookup = lookupHash(email)
-    const taken = await q(
-      `SELECT 1 FROM users WHERE email_lookup = ? AND active = TRUE
-       UNION ALL SELECT 1 FROM account_requests WHERE email_lookup = ? AND status = 'pending'`,
-      [emailLookup, emailLookup]
+    // Accounts may share an email address (everyone signs in with a username),
+    // so only an identical pending request (same name and email) is refused.
+    const duplicate = await q(
+      `SELECT 1 FROM account_requests
+        WHERE first_name = ? AND last_name = ? AND email_lookup = ? AND status = 'pending'`,
+      [str(body.firstName), str(body.lastName), emailLookup]
     )
-    if (taken.length) {
-      throw new HttpError(409, 'An account or pending request already uses this email address.')
+    if (duplicate.length) {
+      throw new HttpError(409, 'A request for this person with this email address is already waiting for review.')
     }
 
     const withAddress = role === 'caretaker'

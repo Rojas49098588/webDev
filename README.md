@@ -30,6 +30,11 @@ It writes `server/import-report.txt` with every fix it made and the
 usernames it created. Imported accounts sign in with `IMPORT_TEMP_PASSWORD`
 and must change it.
 
+To send all of the app's email to one tester, set `TEST_EMAIL` in
+`server/.env` before running `db:reset` and `db:import`: every account,
+authorized caretaker and account request they create gets that one address.
+Accounts may share an email address; everyone signs in with a username.
+
 ## Running it
 
 Two terminals:

@@ -2,6 +2,7 @@
 // npm run db:reset -- --empty -> tables + the predefined admin only
 //
 // WARNING: this erases everything in DB_NAME. It never touches other databases.
+// With TEST_EMAIL set in server/.env, every demo email is that one address.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +10,7 @@ import mysql from 'mysql2/promise'
 import { config } from '../src/config.js'
 import { encrypt, lookupHash, hashPassword, randomToken } from '../src/crypto.js'
 import { applyPayment, insertAttendance } from '../src/services.js'
+import { emailFor } from './test-email.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const empty = process.argv.includes('--empty')
@@ -33,7 +35,7 @@ const run = (sql, params = []) => conn.execute(sql, params).then(([r]) => r)
 await run('INSERT INTO admin (username, password_hash, email_enc, must_change_password) VALUES (?, ?, ?, TRUE)', [
   'admin',
   await hashPassword('Admin123'),
-  encrypt('admin@example.com'),
+  encrypt(emailFor('admin@example.com')),
 ])
 
 if (empty) {
@@ -56,8 +58,8 @@ async function addUser(u) {
       u.role,
       // Accounts without a demo password get one nobody knows.
       await hashPassword(u.password ?? randomToken()),
-      encrypt(u.email),
-      lookupHash(u.email),
+      encrypt(emailFor(u.email)),
+      lookupHash(emailFor(u.email)),
       encrypt(u.phone),
       u.address ? encrypt(u.address.street) : null,
       u.address ? encrypt(u.address.city) : null,
@@ -105,7 +107,7 @@ const michael = await addChild('Michael', 'Johnson', '2022-09-05', 'sjohnson42',
 const dave = await run(
   `INSERT INTO authorized_caretakers (first_name, last_name, email_enc, email_lookup, phone_enc, street_enc, city_enc, state, zip_enc, added_by)
    VALUES ('Dave', 'Miller', ?, ?, ?, ?, ?, 'TX', ?, 'jdoe15')`,
-  [encrypt('millerd@example.com'), lookupHash('millerd@example.com'), encrypt('555-789-0123'),
+  [encrypt(emailFor('millerd@example.com')), lookupHash(emailFor('millerd@example.com')), encrypt('555-789-0123'),
    encrypt('88 Willow Lane'), encrypt('Dallas'), encrypt('75205')]
 )
 await run('INSERT INTO child_authorized_caretakers (child_id, caretaker_id) VALUES (?, ?)', [alex, dave.insertId])
@@ -118,7 +120,7 @@ for (const [first, last, email, phone, role, street] of [
   await run(
     `INSERT INTO account_requests (first_name, last_name, role, email_enc, email_lookup, phone_enc, street_enc, city_enc, state, zip_enc)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [first, last, role, encrypt(email), lookupHash(email), encrypt(phone),
+    [first, last, role, encrypt(emailFor(email)), lookupHash(emailFor(email)), encrypt(phone),
      street ? encrypt(street) : null, street ? encrypt('Dallas') : null, street ? 'TX' : null, street ? encrypt('75205') : null]
   )
 }
