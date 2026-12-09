@@ -4,6 +4,7 @@ import { q } from '../db.js'
 import { encrypt, lookupHash, hashPassword, verifyPassword, burnPasswordCheck } from '../crypto.js'
 import { sendSecurityCode } from '../mailer.js'
 import { route, requireSession, requireCsrf, loadAccount } from '../middleware.js'
+import { config } from '../config.js'
 import {
   createSession,
   removeSession,
@@ -109,8 +110,14 @@ router.post(
       throw new HttpError(401, 'This account is no longer active.')
     }
     const session = createSession(account)
-    res.cookie(SESSION_COOKIE, session.token, cookieOptions())
-    res.json({ account: publicAccount(account), csrfToken: session.csrfToken })
+    if (config.production) {
+      res.cookie(SESSION_COOKIE, session.token, cookieOptions())
+    }
+    res.json({
+      account: publicAccount(account),
+      csrfToken: session.csrfToken,
+      ...(config.production ? {} : { sessionToken: session.token }),
+    })
   })
 )
 
@@ -129,7 +136,9 @@ router.post(
   requireCsrf,
   (req, res) => {
     removeSession(req.session.token)
-    res.clearCookie(SESSION_COOKIE, { ...cookieOptions(), maxAge: undefined })
+    if (config.production) {
+      res.clearCookie(SESSION_COOKIE, { ...cookieOptions(), maxAge: undefined })
+    }
     res.json({ ok: true })
   }
 )
@@ -165,8 +174,14 @@ router.post(
     // Sign out other devices; keep this one.
     removeSessionsFor(me.username)
     const session = createSession({ username: me.username, role: me.role })
-    res.cookie(SESSION_COOKIE, session.token, cookieOptions())
-    res.json({ ok: true, csrfToken: session.csrfToken })
+    if (config.production) {
+      res.cookie(SESSION_COOKIE, session.token, cookieOptions())
+    }
+    res.json({
+      ok: true,
+      csrfToken: session.csrfToken,
+      ...(config.production ? {} : { sessionToken: session.token }),
+    })
   })
 )
 

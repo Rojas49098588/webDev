@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useReducer } from 'react'
-import { get, post, patch, setCsrfToken, setSessionExpiredHandler } from '../api/client.js'
+import { get, post, patch, setCsrfToken, setSessionToken, setSessionExpiredHandler } from '../api/client.js'
 import { validateName, validateEmail, validatePhone } from '../utils/validation.js'
 import { validateAddress } from '../utils/address.js'
 
@@ -96,6 +96,7 @@ export function AppProvider({ children }) {
 
   const signOutLocally = useCallback(() => {
     setCsrfToken('')
+    setSessionToken('')
     dispatch({ type: 'SIGNED_OUT' })
   }, [])
 
@@ -157,10 +158,18 @@ export function AppProvider({ children }) {
   // ---------- Sign-in ----------
 
   async function login(username, password) {
+    setSessionToken('')
+    setCsrfToken('')
+
     const result = await post('/auth/login', { username, password })
+
     if (result.ok) {
-      dispatch({ type: 'PENDING_LOGIN', payload: { username, maskedEmail: result.maskedEmail } })
+      dispatch({
+        type: 'PENDING_LOGIN',
+        payload: { username, maskedEmail: result.maskedEmail },
+      })
     }
+
     return result
   }
 

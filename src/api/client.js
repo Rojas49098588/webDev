@@ -4,6 +4,23 @@
 
 let csrfToken = ''
 let onSessionExpired = () => {}
+let sessionToken = ''
+
+export function setSessionToken(token) {
+  sessionToken = token || ''
+
+  if (typeof sessionStorage !== 'undefined') {
+    if (sessionToken) {
+      sessionStorage.setItem('sc_session', sessionToken)
+    } else {
+      sessionStorage.removeItem('sc_session')
+    }
+  }
+}
+
+if (typeof sessionStorage !== 'undefined') {
+  sessionToken = sessionStorage.getItem('sc_session') || ''
+}
 
 export function setCsrfToken(token) {
   csrfToken = token || ''
@@ -23,6 +40,7 @@ export async function api(method, path, body) {
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(method !== 'GET' ? { 'X-CSRF-Token': csrfToken } : {}),
+        ...(sessionToken ? { 'X-Session-Token': sessionToken } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
@@ -31,17 +49,20 @@ export async function api(method, path, body) {
   }
 
   const data = await response.json().catch(() => ({}))
-  if (response.ok) {
-    if (data.csrfToken) {
-      setCsrfToken(data.csrfToken)
+    if (response.ok) {
+      if (data.csrfToken) {
+        setCsrfToken(data.csrfToken)
+      }
+      if (data.sessionToken) {
+        setSessionToken(data.sessionToken)
+      }
+      return { ok: true, ...data }
     }
-    return { ok: true, ...data }
+    if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/verify') && !path.startsWith('/auth/resend')) {
+      onSessionExpired()
+    }
+    return { ok: false, status: response.status, error: data.error || 'Something went wrong. Please try again.' }
   }
-  if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/verify') && !path.startsWith('/auth/resend')) {
-    onSessionExpired()
-  }
-  return { ok: false, status: response.status, error: data.error || 'Something went wrong. Please try again.' }
-}
 
 export const get = (path) => api('GET', path)
 export const post = (path, body = {}) => api('POST', path, body)

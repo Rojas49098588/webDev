@@ -4,6 +4,7 @@ import { q } from './db.js'
 import { decrypt, safeEqual } from './crypto.js'
 import { HttpError } from './validation.js'
 import { getSession, removeSession, SESSION_COOKIE } from './sessions.js'
+import { config } from './config.js'
 
 // Wraps an async handler so a thrown error becomes a JSON error response.
 export const route = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next)
@@ -46,7 +47,9 @@ export async function loadAccount(username) {
 // Requires a valid session. Sets req.session and req.account ("me").
 export function requireSession({ allowMustChangePassword = false } = {}) {
   return route(async (req, res, next) => {
-    const token = req.cookies?.[SESSION_COOKIE]
+    const token = config.production 
+    ? req.cookies?.[SESSION_COOKIE]
+    : req.get('X-Session-Token')
     const session = getSession(token)
     if (!session) {
       throw new HttpError(401, 'Your session has expired. Please sign in again.')
